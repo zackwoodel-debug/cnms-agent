@@ -1,21 +1,22 @@
 # CNMS Lab Agent
 
-A local AI assistant for thin-film characterization: quartz crystal microbalance (QCM),
-spectroscopic ellipsometry and slab-model fitting. It connects a NanoVNA-H4, a materials
-database and the ModalFit fitting app to a language model running on your own machine.
+This is a lab assistant for thin-film work at CNMS: QCM (quartz crystal microbalance), spectroscopic
+ellipsometry and slab-model fitting. It runs on your own computer and ties together a NanoVNA-H4,
+a materials database and the ModalFit fitting app. You can type questions in plain English or just
+press the buttons.
 
-Ask in plain English, or press a button, to:
+It can:
 
-- find and check the NanoVNA-H4, over USB or an SSH tunnel
-- run a guided SOL calibration (Open, Short, 50 Ω Load, 4.5–88 MHz)
-- take a QCM sweep (f₀, D, Δf, ΔD), saved as `.s1p` + `.csv` + checksummed metadata
-- search the materials database (n, k, SLD, density), with missing data called out
-- build and explain slab models for ModalFit
-- get lab setup help (serial ports, CH340, CompleteEASE network, SSH tunnels)
+- find the NanoVNA-H4 over USB or an SSH tunnel and check that it responds
+- walk you through a SOL calibration (Open, Short, 50 Ω Load, 4.5–88 MHz)
+- take a QCM sweep (f₀, D, Δf, ΔD) and save it as `.s1p` and `.csv`, plus a metadata file with checksums
+- look up n, k, SLD and density in the materials database, and tell you when a value is missing
+- build slab models for ModalFit and explain them
+- help with the usual setup trouble: serial ports, CH340 drivers, the CompleteEASE network, SSH tunnels
 
-The model runs in [Ollama](https://ollama.com), so with the default configuration prompts and
-data stay on your machine. The tools never simulate a measurement: with no instrument
-connected, you get instructions instead of data.
+The language model runs in [Ollama](https://ollama.com). With the default settings, your prompts and
+data stay on your machine. The tools never simulate a measurement, so if no instrument is connected
+you get instructions for connecting one.
 
 ## Contents
 
@@ -32,9 +33,9 @@ More detail: [ModalFit](modalfit_chat/README.md) · [MultiMULES](multimules/READ
 - macOS or Linux, with [Miniconda](https://docs.conda.io/en/latest/miniconda.html)
 - [Ollama](https://ollama.com/download) (the default model is about 2 GB)
 - The materials database, `materials-db-v0.22.0.sqlite` (about 300 MB). **It is not in this
-  repository**; ask the maintainer for a copy. The apps start without it, but material
-  searches and database-backed slab models won't work.
-- Optional: a NanoVNA-H4 for real measurements
+  repository**, so ask me for a copy. The apps start without it, but material searches and
+  slab models that need the database won't work.
+- A NanoVNA-H4, if you want to take measurements
 
 ## Quick start
 
@@ -56,17 +57,17 @@ Plug the NanoVNA in before you click **Scan NanoVNA**.
 
 | | Start | For |
 |---|---|---|
-| **Dashboard** | `python web_ui.py` → http://localhost:8501 | Buttons for scan / calibrate / sweep / materials, plus chat threads |
-| **ModalFit** | `cd modalfit_chat && MODALFIT_PORT=5001 python server.py` → http://localhost:5001, then **Assistant** (top right) | Asking about materials and models while you fit |
+| **Dashboard** | `python web_ui.py`, then open http://localhost:8501 | Scan, calibrate, sweep and materials buttons, plus chat |
+| **ModalFit** | `cd modalfit_chat && MODALFIT_PORT=5001 python server.py`, then open http://localhost:5001 and click **Assistant** (top right) | Asking about materials and models while you fit |
 | **Terminal** | `python cli.py [--model qwen2.5:3b]` | `/scan`, `/calibrate`, `/sweep 4.95 5.05`, `/materials PMMA XRR`, `/model quartz_at_cut Gold:500`, `/help tunnel` |
 
-ModalFit's own default port is 5000, which AirPlay Receiver often occupies on macOS, hence 5001
-above.
+ModalFit normally uses port 5000, but on a Mac AirPlay Receiver has often taken it already. That's
+why the command above uses 5001.
 
-Buttons and slash commands call the tools directly, without the LLM, so they behave the
-same every time. Chat is for questions and for combining steps.
+Buttons and slash commands skip the language model and call the tools directly, so they behave the
+same way every time. Use chat when you have a question or want to combine steps.
 
-How a request flows (pseudocode):
+In pseudocode, a request goes like this:
 
 ```
 on button or /slash command:
@@ -89,8 +90,8 @@ on chat message:
 `hardware.mode` in `config.yaml` (default `auto`) picks the first of:
 
 1. `NANOVNA_PORT` (e.g. `/dev/cu.usbmodem101`, `COM5`, `socket://127.0.0.1:4456`)
-2. **Local USB**: on macOS only `/dev/cu.usbmodem*`. `/dev/tty.*` hangs and is refused.
-   The number is never hard-coded.
+2. **Local USB**: on macOS only `/dev/cu.usbmodem*`. `/dev/tty.*` hangs, so the agent
+   refuses it. The number after `usbmodem` changes, so it is never hard-coded.
 3. **SSH tunnel**: `socket://127.0.0.1:4456`. On the laptop with the VNA (replace the
    capitalized placeholders):
 
@@ -101,8 +102,8 @@ on chat message:
        USER@SERVER_IP
    ```
 
-Only one session can use the VNA at a time, whether that's the MultiMULES GUI, another
-user, or the agent.
+Only one program can use the VNA at a time. If the MultiMULES GUI or another user has it open, the
+agent can't connect.
 
 ## Data and calibration
 
@@ -118,11 +119,13 @@ user, or the agent.
 ## Models (CPU-only friendly)
 
 The default is `qwen2.5:3b` (`llm.model` in `config.yaml`). Allowed models are
-`qwen2.5:3b`, `qwen2.5-coder:3b` and `llama3.2:3b`. Pick one in the dashboard's bottom-left
-menu or with `cli.py --model`, and pull the others with `ollama pull qwen2.5:3b`.
-In our test set, `qwen2.5:3b` stuck closer to tool results, while the coder model sometimes
-misread them. Treat chat answers as a summary, and check the tool card or raw result before
-you rely on a number.
+`qwen2.5:3b`, `qwen2.5-coder:3b` and `llama3.2:3b`. Pick one from the menu at the bottom left of the
+dashboard or with `cli.py --model`. Setup only downloads the default, so get the others yourself
+first, e.g. `ollama pull llama3.2:3b`.
+
+In our testing, `qwen2.5:3b` stuck closer to the tool results and the coder model sometimes misread
+them. These are small models and they do get things wrong. Check the tool card or the raw result
+before you rely on a number from chat.
 
 ## Deploy ModalFit + assistant to a server
 
@@ -142,13 +145,12 @@ The script never deletes remote files and never copies the database or a site
 2. Run `ollama serve` with `qwen2.5:3b` pulled.
 3. Try the build with `modalfit --release chat_integration`.
 
-The dashboard and ModalFit listen on `127.0.0.1` by default and have no login. They can drive
-instruments, so don't expose them beyond a trusted lab network.
+Neither the dashboard nor ModalFit has a login, and the agent can drive instruments. Both listen on
+`127.0.0.1` by default. Don't open them up beyond a lab network you trust.
 
 ## Architecture
 
-How the dashboard, terminal chat, ModalFit and MultiMULES connect to the agent, the instruments
-and the materials database. Click the diagram to view it full size.
+Click the diagram to see it full size.
 
 [![Architecture diagram: the dashboard, terminal chat and ModalFit use a shared agent core, which calls the local Ollama model, the NanoVNA driver and the materials database](docs/architecture.png)](docs/architecture.png)
 
@@ -162,7 +164,7 @@ web/          Quark dashboard (index.html, quark.css, quark.js)
 web_ui.py     dashboard server (:8501)      cli.py   terminal chat
 config.yaml   model, hardware mode, paths   tests/test_agent.py
 modalfit_chat/  ModalFit + /api/chat + Assistant drawer (static/js/chat.js)
-multimules/     MultiMULES (unchanged)      database/  materials DB (not in git)
+multimules/     MultiMULES instrument GUI    database/  materials DB (not in git)
 ```
 
 ## Tests
@@ -171,9 +173,10 @@ multimules/     MultiMULES (unchanged)      database/  materials DB (not in git)
 python tests/test_agent.py     # no hardware, no Ollama needed
 ```
 
-The test runs a fake NanoVNA on a pseudo-terminal behind the real serial bridge. It covers
-tunnel mode, sweeps, the BVD fit, file checksums, the whole calibration flow (including the
-backup), the database tools, and both web servers. The materials database must be in place.
+You do need the materials database in place. The test puts a fake NanoVNA on a pseudo-terminal behind
+the real serial bridge, then runs sweeps, the BVD fit and a full calibration through it, including
+the backup of the old file. It also checks the saved checksums, the database tools and both web
+servers.
 
 ## Troubleshooting
 
@@ -184,7 +187,7 @@ backup), the database tools, and both web servers. The materials database must b
 | "Cannot reach Ollama" | `ollama serve`, then `ollama pull qwen2.5:3b` |
 | Port 5000 already in use | On macOS, AirPlay Receiver uses it. Set `MODALFIT_PORT=5001` |
 | "No materials database" | Put the `.sqlite` file in `database/`, or set `MODALFIT_MATERIALS_DB` |
-| CompleteEASE unreachable | Add its address to `completeease_hosts` in `config.yaml`; be on the same subnet; allow inbound TCP 4444–4446 and 4455 in its firewall. Ask the agent: *"CompleteEASE firewall"* |
+| CompleteEASE unreachable | Add its address to `completeease_hosts` in `config.yaml` and make sure you're on the same subnet. Allow inbound TCP 4444–4446 and 4455 in its firewall. Ask the agent: *"CompleteEASE firewall"* |
 
 ## Credits
 
@@ -199,5 +202,5 @@ backup), the database tools, and both web servers. The materials database must b
 
 ## License
 
-No license has been chosen for this repository yet. ModalFit and IMES code remains the property
-of its original authors. Please ask before reusing or redistributing it.
+I haven't chosen a license for this repository yet. The ModalFit and IMES code belongs to its original
+authors. Please ask before you reuse or redistribute any of it.
