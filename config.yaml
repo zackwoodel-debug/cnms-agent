@@ -1,0 +1,24 @@
+# cnms-agent settings. Environment variables of the same meaning win
+# (NANOVNA_PORT, NANOVNA_CAL, MODALFIT_MATERIALS_DB, MULES_DATA_ROOT).
+
+llm:
+  base_url: http://localhost:11434/v1   # Ollama, OpenAI-compatible API
+  model: qwen2.5:3b                      # default: follows tool results best in testing
+  allowed_models: [qwen2.5-coder:3b, qwen2.5:3b, llama3.2:3b]
+  temperature: 0.2
+  max_tool_rounds: 4
+  max_history: 12          # chat turns sent to the model
+  tool_result_chars: 2500  # tool output is truncated to this before the LLM sees it
+  max_tokens: 700          # per completion; stops runaway generations on CPU
+
+hardware:
+  mode: auto               # auto | local | tunnel
+  tunnel_vna_url: socket://127.0.0.1:4456     # filexfer.py --serve-serial via ssh -R
+  completeease_hosts: ["127.0.0.1:4444"]   # add your CompleteEASE PC, e.g. "192.168.1.10:4444"
+
+paths:
+  # blank = defaults: ./multimules/Calibrations/nanovna_sol_cal.npz,
+  # ./database/materials-db-v0.22.0.sqlite, $MULES_DATA_ROOT or ~/multimules/data or ./data
+  calibration: ""
+  materials_db: ""
+  data_dir: ""

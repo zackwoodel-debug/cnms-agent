@@ -1,0 +1,217 @@
+<!doctype html>
+<!--
+  ModalFit default page. Rendered only when templates/index.html is absent
+  (server.py: index()), so a site-specific index.html always wins. Every id
+  below is one app.js looks up at load time -- removing one stops app.js.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ModalFit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Top bar ─────────────────────────────────────────────────────── -->
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="{{ url_for('static', filename='logo.png') }}" alt=""
+           onerror="this.style.display='none'">
+      <div class="brand-text">
+        <span class="brand-name">ModalFit</span>
+        <span class="brand-sub">SE · SPR · QCM · XRR · NR</span>
+      </div>
+    </div>
+    <div class="topbar-model">
+      <span class="model-label">Model</span>
+      <span class="model-name" id="model-name">none loaded</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-secondary" id="btn-load-model">Load model…</button>
+      <button class="btn btn-secondary" id="btn-open-builder">Build model…</button>
+      <button class="btn btn-secondary" id="btn-open-datafed">DataFed…</button>
+      <button class="btn btn-ghost" id="btn-reset-model">Reset</button>
+      <button class="btn btn-ghost" id="btn-export-model">Export</button>
+      <button class="btn btn-accent" id="btn-save-model">Save…</button>
+      <button class="btn btn-secondary" id="btn-open-chat" aria-controls="chat-drawer"
+              aria-expanded="false">Assistant</button>
+      <input type="file" id="file-model" accept=".json,.zip" hidden>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <!-- ── Left rail: techniques, weights, substrate ────────────────── -->
+    <aside class="rail rail-left">
+      <section class="panel">
+        <div class="panel-title">Techniques</div>
+        <div class="technique-list" id="technique-list"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-title">Co-refinement weights</div>
+        <div class="weight-list" id="weight-list"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-title">Substrate</div>
+        <div class="field-row">
+          <select class="select" id="substrate-select">
+            <option value="">Select substrate…</option>
+          </select>
+          <button class="btn btn-mini" id="btn-apply-substrate" disabled>Apply</button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ── Center: plots + fit bar ──────────────────────────────────── -->
+    <main class="center">
+      <div class="plot-tabs" id="plot-tabs"></div>
+      <div class="plot-area" id="plot-area"></div>
+      <div class="fit-bar">
+        <select class="select" id="algorithm-select"></select>
+        <div class="dream-extra" id="dream-extra" hidden>
+          <label>walkers <input class="num-mini" id="n-walkers" type="number" min="4" step="2" value="32"></label>
+          <label>steps <input class="num-mini" id="n-steps" type="number" min="10" step="10" value="500"></label>
+        </div>
+        <button class="btn btn-accent" id="btn-run-fit">Run fit</button>
+        <span class="fit-status" id="fit-status"></span>
+        <span class="chi2-readout" id="chi2-readout"></span>
+      </div>
+      <pre class="fit-log" id="fit-log" hidden></pre>
+    </main>
+
+    <!-- ── Right rail: stack, parameters, molecular ─────────────────── -->
+    <aside class="rail rail-right">
+      <section class="panel">
+        <div class="panel-title">Stack</div>
+        <div class="stack-diagram" id="stack-diagram"></div>
+      </section>
+      <section class="panel panel-grow">
+        <div class="panel-title-row">
+          <div class="panel-title">Parameters</div>
+          <div class="param-toolbar">
+            <button class="btn btn-mini" id="btn-vary-all">All</button>
+            <button class="btn btn-mini" id="btn-vary-none">None</button>
+          </div>
+        </div>
+        <div class="param-table" id="param-table"></div>
+      </section>
+      <section class="panel" id="panel-molecular" hidden>
+        <div class="panel-title">Molecular (XRR / NR)</div>
+        <div class="molecular-table" id="molecular-table"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- ── Load experimental data ─────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-data-upload" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Load <span id="data-modal-tech"></span> data</h3>
+      <button class="modal-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" id="data-modal-hint"></p>
+      <input type="file" id="data-modal-file">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-accent" id="btn-data-modal-load">Load</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── DataFed ───────────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-datafed" hidden>
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h3>Fetch sample from DataFed</h3>
+      <button class="modal-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-row">
+        <input class="text-input" id="datafed-sample-id" placeholder="Sample ID" spellcheck="false">
+        <button class="btn btn-secondary" id="btn-scan-qr">Scan QR…</button>
+        <button class="btn btn-accent" id="btn-datafed-scan">Fetch sample</button>
+        <input type="file" id="qr-file-input" accept="image/*" capture="environment" hidden>
+      </div>
+      <div class="datafed-tree" id="datafed-tree"></div>
+      <pre class="datafed-log" id="datafed-log"></pre>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Save model ────────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-save-model" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Save model</h3>
+      <button class="modal-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="save-options">
+        <button class="btn btn-secondary btn-block" id="btn-save-local">Download JSON</button>
+        <div class="save-divider">or push to DataFed</div>
+        <input class="text-input" id="save-datafed-sample-id" placeholder="Sample ID" spellcheck="false">
+        <button class="btn btn-accent btn-block" id="btn-save-datafed">Save to DataFed</button>
+        <pre class="datafed-log" id="save-log" hidden></pre>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Model builder (iframe) ────────────────────────────────────────── -->
+<div id="modal-builder" hidden>
+  <div class="builder-modal-header">
+    <span class="panel-title">Slab model builder</span>
+    <button class="btn btn-ghost" id="btn-builder-close">Close</button>
+  </div>
+  <iframe id="builder-frame" src="{{ url_for('static', filename='model_builder.html') }}" title="Slab model builder"></iframe>
+</div>
+
+<!-- ── Fullscreen plot ───────────────────────────────────────────────── -->
+<div id="fullscreen-overlay" hidden>
+  <div class="fullscreen-header">
+    <span class="fullscreen-title" id="fullscreen-title"></span>
+    <button class="btn btn-ghost" id="btn-fullscreen-close">Close</button>
+  </div>
+  <div id="fullscreen-plot"></div>
+</div>
+
+<div class="toast-stack" id="toast-stack"></div>
+
+<!-- ── AI assistant drawer (static/js/chat.js -> /api/chat) ──────────── -->
+<aside id="chat-drawer" aria-label="AI assistant" hidden>
+  <div class="chat-head">
+    <div>Lab assistant<small>materials · slab models · NanoVNA / QCM · setup help</small></div>
+    <button class="btn btn-ghost btn-mini" id="chat-close" aria-label="Close assistant">Close</button>
+  </div>
+  <div class="chat-suggest">
+    <button class="btn btn-ghost btn-mini" data-prompt="Is the NanoVNA connected and calibrated?">Scan NanoVNA</button>
+    <button class="btn btn-ghost btn-mini" data-prompt="Search the materials database for SiO2">Materials: SiO2</button>
+    <button class="btn btn-ghost btn-mini" data-prompt="Build a slab model of 50 nm Gold on quartz_at_cut and explain the fit parameters">50 nm Au on quartz</button>
+  </div>
+  <div id="chat-log" aria-live="polite"></div>
+  <form id="chat-form">
+    <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Ask about materials, models, sweeps…"></textarea>
+    <button class="btn btn-accent" id="chat-send" type="submit">Send</button>
+  </form>
+</aside>
+<script src="{{ url_for('static', filename='js/chat.js') }}"></script>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

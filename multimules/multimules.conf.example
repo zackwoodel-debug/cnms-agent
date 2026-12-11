@@ -1,0 +1,23 @@
+# MultiMULES launcher settings -- copy to ~/multimules/multimules.conf
+# KEY=value lines only; the file is parsed, never executed.
+# Real environment variables override anything here.
+
+# Layout (defaults shown; normally leave these alone)
+# MULES_ROOT=~/multimules
+# MULES_DATA_ROOT=~/multimules/data        # data/<YYYYMMDD> below this
+# MULES_VENV=~/multimules/.venv
+# MULES_PYTHON=python3                     # used only without a uv project
+# MULES_USE_UV=1                           # 0 = plain venv + pip
+
+# Display: web (virtual screen + noVNC, the default on a headless server)
+# or x11 (draw on the display from `ssh -X`)
+# MULES_MODE=web
+MULES_WEB_PORT=6080                        # the port you SSH-forward
+# MULES_VNC_PORT=5901                      # internal, never leaves the host
+# MULES_GEOMETRY=1600x1000
+
+# The CompleteEASE PC, for `multimules check` and `multimules tunnel`.
+# On a cloud server this is normally 127.0.0.1, because the instrument PC
+# arrives through a reverse SSH tunnel (see: multimules tunnel).
+# MULES_INSTRUMENT_HOST=127.0.0.1
+# MULES_XFER_PORT=4455

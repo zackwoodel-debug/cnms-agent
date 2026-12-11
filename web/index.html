@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quark · CNMS Lab Agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Manrope:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/quark.css">
+</head>
+<body>
+<!-- inline icon set (lucide paths) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M16 15l-3-3 3-3"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-atom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><path d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z"/><path d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83ZM22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-enter" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<main id="app">
+  <button class="scrim" id="scrim" type="button" aria-label="Close thread list"></button>
+
+  <aside class="rail" aria-label="Threads and instrument">
+    <div class="rail-head">
+      <span class="mark"><span class="bar"></span><span class="bar b2"></span><span class="dot c"></span><span class="dot tl"></span><span class="dot br"></span></span>
+      <div>
+        <p class="brand-name">Quark</p>
+        <p class="brand-sub">CNMS Lab Agent</p>
+      </div>
+    </div>
+    <div class="rail-new">
+      <button class="btn btn-primary btn-block" id="btn-new" type="button">
+        <svg class="i"><use href="#i-plus"/></svg> New lab thread
+      </button>
+    </div>
+    <nav class="rail-nav" aria-label="Lab threads">
+      <p class="rail-label">Current session</p>
+      <div id="threads"></div>
+      <p class="rail-label">Instrument &amp; data</p>
+      <div>
+        <button class="btn btn-ghost rail-action" data-action="scan" type="button"><svg class="i"><use href="#i-plug"/></svg> Scan NanoVNA</button>
+        <button class="btn btn-ghost rail-action" data-action="calibrate" type="button"><svg class="i"><use href="#i-target"/></svg> Run calibration</button>
+        <button class="btn btn-ghost rail-action" data-action="sweep" type="button"><svg class="i"><use href="#i-activity"/></svg> Acquire QCM sweep</button>
+        <button class="btn btn-ghost rail-action" data-action="materials" type="button"><svg class="i"><use href="#i-atom"/></svg> Query materials DB</button>
+      </div>
+    </nav>
+    <div class="rail-foot">
+      <div class="runtime">
+        <span class="dot-status" id="rail-dot"></span> Local runtime
+        <label class="sr-only" for="model">Model</label>
+        <select id="model"></select>
+      </div>
+      <p class="rail-note" id="cal-note">Threads reset when this page closes.</p>
+    </div>
+  </aside>
+
+  <section class="workspace">
+    <header>
+      <button class="btn btn-ghost btn-icon" id="btn-menu" type="button" aria-label="Open thread list"><svg class="i"><use href="#i-menu"/></svg></button>
+      <div style="min-width:0">
+        <h1 id="thread-title">Lab session</h1>
+        <p><svg class="i"><use href="#i-network"/></svg> <span id="context-line">MultiMULES · ModalFit</span></p>
+      </div>
+      <button class="btn btn-ghost" id="btn-hide" type="button"><svg class="i"><use href="#i-panel"/></svg> Hide threads</button>
+    </header>
+
+    <div class="stage">
+      <div class="watermark" aria-hidden="true">
+        <div>
+          <div class="wm-rule"><span></span><span class="mark"><span class="bar"></span><span class="bar b2"></span><span class="dot c"></span><span class="dot tl"></span><span class="dot br"></span></span><span></span></div>
+          <p class="wm-title">Oak Ridge National Laboratory</p>
+          <p class="wm-sub">Center for Nanophase Materials Sciences</p>
+        </div>
+      </div>
+      <div class="conversation" id="conversation" aria-live="polite">
+        <div class="thread-body" id="thread-body"></div>
+      </div>
+    </div>
+
+    <div class="dock">
+      <div class="dock-inner">
+        <form class="composer" id="composer">
+          <label class="sr-only" for="prompt">Message</label>
+          <textarea id="prompt" rows="3" placeholder="Ask Quark about the NanoVNA, calibration, QCM sweeps, materials, or slab models…"></textarea>
+          <div class="composer-foot">
+            <div class="runtime-chip"><span class="dot-status" id="chip-dot"></span><span id="runtime">Ollama · localhost:11434</span></div>
+            <button class="btn btn-primary" id="send" type="submit" aria-label="Send"><svg class="i"><use href="#i-enter"/></svg></button>
+          </div>
+        </form>
+        <p class="err" id="error" role="alert" hidden></p>
+        <p class="disclaimer">Quark can make mistakes. Verify critical measurements and citations.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg-sweep" aria-labelledby="sweep-title">
+  <form method="dialog" id="form-sweep">
+    <h3 id="sweep-title">Acquire QCM sweep</h3>
+    <p class="hint">Real NanoVNA measurement. 5 MHz crystal: n=1 ≈ 4.95–5.05 MHz, n=3 ≈ 14.85–15.05 MHz.</p>
+    <div class="row">
+      <label class="field">Start (MHz)<input name="start_mhz" type="number" step="any" min="0" value="4.95" required></label>
+      <label class="field">Stop (MHz)<input name="stop_mhz" type="number" step="any" min="0" value="5.05" required></label>
+    </div>
+    <div class="row">
+      <label class="field">Points<input name="points" type="number" min="2" max="5000" value="401" required></label>
+      <label class="field">Subfolder<input name="save_dir" placeholder="today's date"></label>
+    </div>
+    <div class="card-actions">
+      <button class="btn btn-outline" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" value="ok">Acquire</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-materials" aria-labelledby="mat-title">
+  <form method="dialog" id="form-materials">
+    <h3 id="mat-title">Query materials DB</h3>
+    <p class="hint">Name or formula. Gaps are reported, never filled in.</p>
+    <label class="field">Material<input name="query" placeholder="SiO2, Gold, PMMA…" required></label>
+    <label class="field">Technique
+      <select name="technique"><option value="">Any</option><option>SE</option><option>SPR</option><option>QCM</option><option>XRR</option><option>NR</option></select>
+    </label>
+    <div class="card-actions">
+      <button class="btn btn-outline" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" value="ok">Search</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/quark.js"></script>
+</body>
+</html>

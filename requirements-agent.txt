@@ -1,0 +1,5 @@
+# Merged environment for cnms-agent: MultiMULES + ModalFit + the agent layer.
+-r multimules/requirements-multimules.txt
+-r modalfit_chat/requirements.txt
+openai>=1.40      # Ollama's OpenAI-compatible endpoint
+pyyaml>=6

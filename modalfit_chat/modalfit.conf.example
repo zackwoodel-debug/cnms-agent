@@ -1,0 +1,21 @@
+# ModalFit settings -- copy to ~/modalfit/modalfit.conf.
+# KEY=value lines only; the file is parsed, never executed.
+# Real environment variables override anything here.
+
+# Layout (defaults shown; normally leave these alone)
+# MODALFIT_ROOT=~/modalfit
+# MODALFIT_DB_ROOT=~/modalfit/database
+# MODALFIT_DATA_DIR=~/modalfit/data
+# MODALFIT_VENV=~/modalfit/.venv
+# MODALFIT_PYTHON=python3          # interpreter used to create the venv
+# MODALFIT_USE_UV=1                # 0 = plain venv + pip even if uv is installed
+
+# Server
+MODALFIT_HOST=127.0.0.1
+MODALFIT_PORT=5000
+# MODALFIT_NO_BROWSER=1
+# MODALFIT_DEBUG=0
+# MODALFIT_SECRET=                 # auto-generated in data/.secret for --lan
+
+# Use one specific database file instead of database/releases/current
+# MODALFIT_MATERIALS_DB=~/modalfit/database/releases/2026-09-22/modalfit_cloud_test_subset.db

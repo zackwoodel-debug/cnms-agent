@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local data (the materials database is distributed separately)
+/database/
+/data/
+/build/
+*.sqlite
+*.db
+*.bak.npz
+
+# Secrets and site settings
+.env
+*.pem
+*.key
+modalfit.conf
+multimules.conf

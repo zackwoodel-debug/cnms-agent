@@ -1,0 +1,12 @@
+# core GUI (tkinter ships with Python)
+numpy
+pandas<3        # imes_libs uses chained assignment; pandas 3 ignores it
+matplotlib
+pillow          # logo scaling (optional but recommended)
+pyserial
+# per-instrument extras, install only what the lab PC uses:
+# nidaqmx       # RH-200 humidity generator
+# pyvisa        # MKS-651 / Solartron 1260
+# pymeasure     # Keithley 2400
+# seabreeze pyusb  # Ocean Optics USB4000
+# hidapi        # device listing on non-Windows (pywinusb on Windows)
