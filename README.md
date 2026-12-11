@@ -22,7 +22,7 @@ connected, you get instructions instead of data.
 [Requirements](#requirements) · [Quick start](#quick-start) · [Three ways in](#three-ways-in) ·
 [Finding the NanoVNA](#where-the-nanovna-is-found) · [Data and calibration](#data-and-calibration) ·
 [Models](#models-cpu-only-friendly) · [Deployment](#deploy-modalfit--assistant-to-a-server) ·
-[Layout](#layout) · [Tests](#tests) · [Troubleshooting](#troubleshooting) ·
+[Architecture](#architecture) · [Layout](#layout) · [Tests](#tests) · [Troubleshooting](#troubleshooting) ·
 [Credits](#credits) · [License](#license)
 
 More detail: [ModalFit](modalfit_chat/README.md) · [MultiMULES](multimules/README_MultiMULES.md)
@@ -144,6 +144,15 @@ The script never deletes remote files and never copies the database or a site
 
 The dashboard and ModalFit listen on `127.0.0.1` by default and have no login. They can drive
 instruments, so don't expose them beyond a trusted lab network.
+
+## Architecture
+
+How the dashboard, terminal chat, ModalFit and MultiMULES connect to the agent, the instruments
+and the materials database. Click the diagram to view it full size.
+
+[![Architecture diagram: the dashboard, terminal chat and ModalFit use a shared agent core, which calls the local Ollama model, the NanoVNA driver and the materials database](docs/architecture.png)](docs/architecture.png)
+
+Diagram generated with [GitDiagram](https://gitdiagram.com/zackwoodel-debug/cnms-agent).
 
 ## Layout
 
