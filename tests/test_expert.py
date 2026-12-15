@@ -886,6 +886,50 @@ class DataView(unittest.TestCase):
             r = self.c.post("/api/fit/start", json={})
             self.assertEqual((r.status_code, r.get_json()["error"]), (400, "Measured data only."))
 
+    def test_a_file_without_usable_numbers_is_refused(self):
+        import io
+        for tech, name, data in (("SE", "empty.txt", b""), ("XRR", "nan.txt", b"nan nan\nnan nan\n"),
+                                 ("NR", "nan.txt", b"0.01 1\n0.02 nan\n"), ("SPR", "nan.txt", b"nan nan\n"),
+                                 ("QCM", "words.csv", b"f,Rs,Xs\nx,y,z\n")):
+            r = self.c.post("/api/data/upload", data={"technique": tech, "files": (io.BytesIO(data), name)})
+            self.assertEqual(r.status_code, 400, tech)
+            self.assertIn("no usable", r.get_json()["error"], tech)
+        self.assertEqual(self.c.get("/api/model/state").get_json()["exp_data_meta"], {})
+
+    def test_a_curve_that_cannot_be_computed_is_an_error_the_page_can_read(self):
+        """The model has no optical constants, so SE is 0/0. A bare NaN in the reply is not JSON: every panel would fail."""
+        self.upload(self.wafer)
+        self.fit()
+        r = self.c.post("/api/predict", json={"techniques": ["SE", "XRR"]})
+
+        def refuse(name):
+            raise ValueError(f"{name} is not JSON")
+        got = json.loads(r.data, parse_constant=refuse)["results"]
+        self.assertEqual(list(got["SE"]), ["error"])
+        self.assertIn("n and k", got["SE"]["error"])
+        self.assertIn("Q", got["XRR"])
+
+    def test_a_repeated_warning_is_shown_once(self):
+        import warnings
+        self.upload(self.wafer)
+        self.fit()
+        real = self.server._predict_one
+
+        def noisy(*a):
+            for text in ("same", "same", "other"):
+                warnings.warn(text)
+            return real(*a)
+        with mock.patch.object(self.server, "_predict_one", noisy):
+            self.assertEqual(self.predict()["warnings"], ["same", "other"])
+
+    def test_a_fit_that_used_no_points_is_not_called_a_fit(self):
+        self.upload(self.wafer)
+        self.c.post("/api/technique/settings", json={"technique": "XRR", "settings": {"fit_q_min": 5, "fit_q_max": 6}})
+        self.fit()
+        got = self.predict()
+        self.assertNotIn("fit", got)
+        self.assertIn("no measured point", " ".join(got["warnings"]))
+
     def test_data_cannot_be_swapped_under_a_running_fit(self):
         self.upload(self.wafer)
         with self.c.session_transaction() as s:

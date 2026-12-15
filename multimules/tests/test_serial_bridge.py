@@ -11,6 +11,7 @@ one-client lock, and the driver's URL handling.
 import os
 import pty
 import re
+import select
 import sys
 import time
 import socket
@@ -51,13 +52,15 @@ class FakeNanoVNA(threading.Thread):
         self.master, self.slave = pty.openpty()
         self.device = os.ttyname(self.slave)
         self.commands = []
-        self._stop = threading.Event()
+        self._halt = threading.Event()     # not _stop: Thread uses that name
         self.points = 101
 
     def run(self):
         buf = b''
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             try:
+                if not select.select([self.master], [], [], 0.1)[0]:
+                    continue
                 chunk = os.read(self.master, 1024)
             except OSError:
                 break
@@ -100,7 +103,8 @@ class FakeNanoVNA(threading.Thread):
         self._say(out + 'ch> ')
 
     def stop(self):
-        self._stop.set()
+        self._halt.set()
+        self.join()     # macOS: closing the pty blocks while the thread still reads it
         try:
             os.close(self.master)
             os.close(self.slave)

@@ -299,9 +299,12 @@ Other properties can still be mixed up, so open the cited page.
 - Not rehearsed. `setup.sh` downloads packages and models, which needs your approval. The packaged copy passed both test files, but in the
   existing Python environment.
 
-**Not passing**
-- `multimules/tests/test_serial_bridge.py` (NanoVNA bridge with a fake device) hung on the development Mac and gave no result.
-  It is not part of the Expert mode package.
+**A fit can settle on the wrong thickness**
+- Synthetic scans with a known film, only the thickness fitted, 2026-12-15. SE, NR and SPR recovered it. XRR (true 600 Å, start 590 Å) did
+  not with any of the five algorithms: Differential Evolution ended at 1776 Å with reduced χ² 1.5. QCM with one overtone
+  (true 500 Å, start 450 Å) ended at 1270 Å, where no data overlapped the model; the page now says that this is not a result.
+- The curves themselves are right: χ² is about 0 at the true thickness. The search misses it. A low χ² alone does not prove a thickness,
+  so narrow the thickness bounds and repeat the fit from several start values. The fitting code was not changed.
 
 **CPU-only**
 - Not run. Use section 4.

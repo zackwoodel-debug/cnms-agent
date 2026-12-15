@@ -582,6 +582,11 @@ def _load_technique_file_into_session(sess, technique, paths, se_spectrum=-1):
         data, meta = L.sniff_and_load(path, technique, se_spectrum=se_spectrum)
         paths = [path] + [p for p in paths if p != path]
     physics_ready, display_meta = _to_physics_ready(technique, data, meta, paths)
+    curves = list(display_meta["plot"].values())
+    if technique == "QCM":          # one {name: values} per overtone
+        curves = [c for overtone in curves for c in overtone.values()]
+    if not curves or not all(curves) or not _is_json(curves):
+        raise ValueError(f"'{paths[0].name}' has no usable numbers, or some of its values are blank or not numbers.")
     sha = hashlib.sha256(paths[0].read_bytes()).hexdigest() if paths[0].is_file() else None
     display_meta.update({"sha256": sha, "sample_in_file": (meta or {}).get("FILE_SAMPLE"), **SAMPLE_NOTES.get(sha, {})})
     if display_meta.get("no_fit"):  # the loaded model and its fitted values describe another sample
@@ -755,14 +760,30 @@ def predict():
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
                 out[tech] = _predict_one(sess, tech, vp, n_free)
+                if not _is_json(out[tech]):
+                    raise ValueError(f"The {tech} curve cannot be computed from this model. Check every layer: SE and SPR "
+                                     "need n and k; XRR and NR need a formula and density, or an SLD.")
                 if tech in sess.fitted and sess.fitted[tech]["state"] == _fit_state(sess, tech):
-                    out[tech]["fit"] = {"note": f"Preliminary {tech} fit \u2014 not independently validated.",
-                                        "thickness": sess.fitted[tech]["thickness"]}
+                    if out[tech].get("chi2") is None:
+                        warnings.warn(f"The {tech} fit ended with no measured point inside its range, so its values are "
+                                      "not a result. Check the fit range and the start values, then run it again.")
+                    else:
+                        out[tech]["fit"] = {"note": f"Preliminary {tech} fit \u2014 not independently validated.",
+                                            "thickness": sess.fitted[tech]["thickness"]}
                 if caught:
-                    out[tech]["warnings"] = [str(w.message) for w in caught]
+                    out[tech]["warnings"] = list(dict.fromkeys(str(w.message) for w in caught))
         except Exception as exc:
             out[tech] = {"error": str(exc)}
     return jsonify({"ok": True, "results": out})
+
+
+def _is_json(x):
+    """False for NaN or infinity: the browser cannot parse them, so one bad curve would blank every panel."""
+    try:
+        json.dumps(x, allow_nan=False)
+        return True
+    except ValueError:
+        return False
 
 
 def _fit_state(sess, tech):

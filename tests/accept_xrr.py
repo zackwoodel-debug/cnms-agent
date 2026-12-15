@@ -64,7 +64,9 @@ assert math.isclose(q, meta["plot"]["Q"][args.row], rel_tol=1e-9, abs_tol=1e-12)
 print("== Expert mode, same row (built-in check, no model)")
 for text in (f"What is Q for XRR at 2theta={two_theta:g}° with wavelength {wl} Å?", f"What is Q for XRR at {two_theta:g}° with wavelength {wl} Å?"):
     lines = [json.loads(l) for l in web.post("/api/expert", json={"question": text}).get_data(as_text=True).splitlines()]
-    result = next(l for l in lines if "result" in l)["result"]
+    result = next((l["result"] for l in lines if "result" in l), None)
+    if not result:
+        sys.exit(f"STOP /api/expert: {lines}")
     finding = result["checker"]["findings"][0]
     print(f"  {text}\n    {result['state']}, {finding['status']}, {finding['values']}")
     if "2theta" in text:

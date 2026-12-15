@@ -160,6 +160,7 @@ check("incomplete material reported, not invented",
       d["density_kg_m3"] is None and isinstance(d["nk_at_632.8nm"], str)
       and "missing density" in r["results"][0]["status"], r)
 r = T.build_or_explain_slab_model("quartz_at_cut", '[{"material":"Gold","thickness_a":500}]')
+check("library substrate has a name", r["stack"][-1]["label"] == "Quartz", r["stack"][-1])
 check("slab model built, Au:thick present", r["ok"] and any(p["key"] == "Au:thick"
                                                            for p in r["fit_parameters"]["film"]))
 check("unknown material -> error", not T.build_or_explain_slab_model("Silicon", [{"material": "Unobtainium", "thickness_a": 1}])["ok"])

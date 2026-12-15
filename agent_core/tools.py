@@ -447,7 +447,7 @@ def build_or_explain_slab_model(substrate_key="library:quartz_at_cut", layers_js
     locked = MS.locked_param_keys(st)
     summary, total_mass = [], 0.0
     for e in st:
-        row = {"label": e.get("label"), "role": e.get("role")}
+        row = {"label": e.get("label") or e.get("material"), "role": e.get("role")}
         if e.get("role") == "layer":
             d_a = P._layer_thickness_A(e)
             rho = _density_kg_m3(e)
