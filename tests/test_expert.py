@@ -614,6 +614,18 @@ class NRData(unittest.TestCase):
         got = checks.extract("columns = Q, R, dR, dQ q_unit=1/angstrom dq=fwhm dr=sigma loader=modalfit")
         self.assertEqual(checks.nr_data(got)["status"], "pass")
 
+    def test_relative_resolution_is_not_read_as_absolute(self):
+        for cols in ("Q,R,dR,dQ/Q", "Q,R,dR,dQ/Q(%)", "Q,R,dR/R,dQ"):
+            got = checks.extract(f"columns={cols} q_unit=1/angstrom dq=fwhm dr=sigma loader=modalfit")
+            self.assertEqual(checks.nr_data(got)["status"], "fail", (cols, got))
+
+    def test_the_layout_facts_also_hold_for_plain_text_xrr(self):
+        sys.path.append(str(ROOT / "modalfit_chat"))
+        import loaders
+        p = TMP / "xrr.txt"
+        p.write_text("0.02 0.9 0.03 0.004\n0.01 1.0 0.01 0.002\n")
+        self.assertTrue(loaders.load_xrr_generic(p)[0].equals(loaders.load_nr_generic(p)[0]))
+
     def test_undeclared_conventions_are_not_assumed(self):
         for k in ("columns", "q_unit", "dq", "loader"):
             self.assertEqual(self.s(**{k: ""}), "insufficient_evidence", k)
@@ -654,7 +666,7 @@ class NRData(unittest.TestCase):
 
 class Sauerbrey(unittest.TestCase):
     FULL = {"delta_f_hz": "-75", "delta_f_kind": "raw", "overtone": "3", "baseline": "bare crystal in air",
-            "medium": "air", "film": "rigid", "dissipation": "reported for n=3,5,7", "calibration": "datasheet 5 MHz AT"}
+            "medium": "air", "film": "rigid", "dissipation": "reported for n=3,5,7", "calibration": "17.7 ng/cm2/Hz, DEMO datasheet"}
 
     def s(self, **kw):
         return checks.qcm_sauerbrey({**self.FULL, **kw})
@@ -679,6 +691,214 @@ class Sauerbrey(unittest.TestCase):
 
     def test_never_returns_a_mass(self):
         self.assertNotIn("mass", json.dumps(self.s()["values"]))
+
+
+    def test_the_coefficient_must_be_given_with_unit_and_source(self):
+        for cal in ("datasheet 5 MHz AT", "17.7", "17.7 ng/cm2/Hz", "stated", "18 ng datasheet"):
+            f = self.s(calibration=cal)
+            self.assertEqual((f["status"], f["values"]), ("insufficient_evidence", {}), cal)
+        for cal in ("17.7 ng/cm2/Hz, sensor datasheet", "DEMO sheet: 17.7 ng cm^-2 Hz^-1", "0.177 mg/(m\u00b2 Hz) from supplier"):
+            self.assertEqual(self.s(calibration=cal)["status"], "pass", cal)
+
+    def test_this_projects_sweeps_are_described_correctly(self):
+        """checks.SWEEP_FACT: raw shift, first sweep in the folder as baseline, 0.0 without one, overtone not recorded."""
+        src = (ROOT / "agent_core" / "tools.py").read_text()
+        self.assertIn('"delta_f_hz": (f0 - ref["f0_hz"]) if ref else 0.0', src)
+        self.assertNotIn('"overtone"', src[src.index('"schema": "cnms-agent/qcm-sweep/1"'):][:1500])
+        self.assertIn(checks.SWEEP_FACT, " ".join(checks.qcm_sauerbrey({"delta_f_hz": "-25"})["reasons"]))
+
+
+class XRRExport(unittest.TestCase):
+    """SYNTHETIC Rigaku files: header keys laid out like real SmartLab exports, made-up numbers, no lab data."""
+    HEAD = {"MEAS_SCAN_AXIS_X": "TwoThetaOmega", "MEAS_SCAN_UNIT_X": "deg", "MEAS_SCAN_UNIT_Y": "counts",
+            "HW_XG_WAVE_LENGTH_ALPHA1": "0.7093", "HW_XG_WAVE_LENGTH_UNIT": "Angstrom", "MEAS_COND_XG_WAVE_TYPE": "Ka"}
+    ROWS = "2.0 1000 1\n4.0 100 1\n"
+
+    def setUp(self):
+        sys.path.append(str(ROOT / "modalfit_chat"))
+
+    def load(self, name, data):
+        import loaders
+        p = TMP / name
+        p.write_bytes(data)
+        return loaders.sniff_and_load(p, "XRR")
+
+    def ras(self, *scans):
+        out = "*RAS_DATA_START\n"
+        for head, rows in scans or [({}, self.ROWS)]:
+            out += "*RAS_HEADER_START\n" + "".join(f'*{k} "{v}"\n' for k, v in {**self.HEAD, **head}.items() if v is not None)
+            out += f"*RAS_HEADER_END\n*RAS_INT_START\n{rows}*RAS_INT_END\n"
+        return out.encode()
+
+    def rasx(self, *axes, rows=ROWS, unit="counts", wavelength="<WavelengthKalpha1>0.7093</WavelengthKalpha1>", extra=""):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for i, axis in enumerate(axes or ["TwoThetaOmega"]):
+                z.writestr(f"Data{i}/Profile{i}.txt", "\ufeff" + rows.replace(" ", "\t"))
+                z.writestr(f"Data{i}/MesurementConditions{i}.xml", f"""<?xml version="1.0" encoding="utf-8"?>{extra}
+<MeasurementConditions><HWConfigurations><XrayGenerator><WaveType>Ka</WaveType>{wavelength}</XrayGenerator></HWConfigurations>
+<RASHeader><Pair><string>*HW_XG_WAVE_LENGTH_UNIT</string><string>Angstrom</string></Pair></RASHeader>
+<ScanInformation><AxisName>{axis}</AxisName><PositionUnit>deg</PositionUnit><IntensityUnit>{unit}</IntensityUnit></ScanInformation>
+</MeasurementConditions>""")
+        return buf.getvalue()
+
+    def test_ras_and_rasx_give_the_recorded_angle_wavelength_and_q(self):
+        want = checks.specular_q({"angle_deg": 2, "convention": "2theta", "wavelength_angstrom": 0.7093})["values"]["q_inv_angstrom"]
+        for name, data in (("a.ras", self.ras()), ("a.rasx", self.rasx()), ("content_decides.txt", self.rasx())):
+            df, meta = self.load(name, data)
+            self.assertEqual(list(df["angle (deg)"]), [2.0, 4.0], name)
+            self.assertAlmostEqual(float(df["Q (A^-1)"][0]), want, places=7, msg=name)
+            self.assertEqual(list(df["R"]), [1.0, 0.1])
+            self.assertEqual((meta["wavelength_A"], meta["scan_axis"], meta["intensity_unit"]), (0.7093, "TwoThetaOmega", "counts"))
+            self.assertIn("estimated", meta["R_err_source"])
+
+    def test_the_specular_scan_is_chosen_by_its_axis(self):
+        self.assertEqual(len(self.load("b.rasx", self.rasx("Omega", "TwoThetaOmega"))[0]), 2)
+        self.assertEqual(len(self.load("b.ras", self.ras(({"MEAS_SCAN_AXIS_X": "Omega"}, "0 5 1\n"), ({}, self.ROWS)))[0]), 2)
+        for name, data, message in (("c.rasx", self.rasx("Omega"), "Omega"), ("d.rasx", self.rasx("TwoThetaOmega", "TwoThetaOmega"), "2 specular"),
+                                    ("c.ras", self.ras(({"MEAS_SCAN_AXIS_X": "Omega"}, self.ROWS)), "Omega"),
+                                    ("d.ras", self.ras(({}, self.ROWS), ({}, self.ROWS)), "2 specular")):
+            with self.assertRaisesRegex(ValueError, message, msg=name):
+                self.load(name, data)
+
+    def test_missing_metadata_is_an_error_not_a_default(self):
+        for name, data, message in (
+                ("e.ras", self.ras(({"HW_XG_WAVE_LENGTH_ALPHA1": None}, self.ROWS)), "wavelength"),
+                ("f.ras", self.ras(({"HW_XG_WAVE_LENGTH_UNIT": "nm"}, self.ROWS)), "wavelength"),
+                ("g.ras", self.ras(({"MEAS_SCAN_AXIS_X": None}, self.ROWS)), "axis"),
+                ("h.ras", self.ras(({"MEAS_SCAN_UNIT_X": None}, self.ROWS)), "unit"),
+                ("i.ras", b"2.0 1000 1\n4.0 100 1\n", "axis"),
+                ("j.ras", self.ras(({}, "2.0 1000 1\n4.0 100 10\n")), "attenuator"),
+                ("e.rasx", self.rasx(wavelength=""), "wavelength"),
+                ("j.rasx", self.rasx(rows="2.0 1000 1\n4.0 100 10\n"), "attenuator"),
+                ("k.rasx", self.rasx(extra="<!DOCTYPE x>"), "DOCTYPE"),
+                ("l.rasx", b"not a zip", "RASX")):
+            with self.assertRaisesRegex(ValueError, message, msg=name):
+                self.load(name, data)
+
+    def test_no_uncertainty_is_made_up_for_a_count_rate(self):
+        for data in (self.ras(({"MEAS_SCAN_UNIT_Y": "cps"}, self.ROWS)), self.rasx(unit="cps")):
+            df, meta = self.load("m.rasx", data)
+            self.assertNotIn("R_err", df)
+            self.assertIn("none", meta["R_err_source"])
+
+    def test_upload_route_sets_the_wavelength_and_says_what_was_read(self):
+        import io
+        import server
+        server.app.config["TESTING"] = True
+        c = server.app.test_client()
+        for name, data in (("n.rasx", self.rasx()), ("n.ras", self.ras())):
+            r = c.post("/api/data/upload", data={"technique": "XRR", "files": (io.BytesIO(data), name)}).get_json()
+            self.assertEqual(r["tech_settings"]["XRR"]["wavelength_A"], 0.7093, r)
+            self.assertEqual((r["meta"]["scan_axis"], r["meta"]["intensity_unit"]), ("TwoThetaOmega", "counts"))
+        r = c.post("/api/data/upload", data={"technique": "XRR", "files": (io.BytesIO(self.rasx("Omega")), "o.rasx")})
+        self.assertEqual(r.status_code, 400)
+
+    def test_axis_and_wavelength_must_be_declared(self):
+        def s(**kw):
+            return checks.xrr_ras(kw)["status"]
+        self.assertEqual(s(scan_axis="2theta/omega", wavelength_angstrom="1.5406"), "pass")
+        self.assertEqual(s(scan_axis="TwoThetaOmega", wavelength_angstrom="0.7093"), "pass")
+        self.assertEqual(s(scan_axis="2theta", wavelength_angstrom="1.5406"), "insufficient_evidence")
+        for axis in ("theta", "omega"):
+            self.assertEqual(s(scan_axis=axis, wavelength_angstrom="1.5406"), "fail", axis)
+        self.assertEqual(s(wavelength_angstrom="1.5406"), "insufficient_evidence")
+        self.assertEqual(s(scan_axis="2theta/omega"), "insufficient_evidence")
+        self.assertEqual(s(scan_axis="chi", wavelength_angstrom="1.5406"), "insufficient_evidence")
+
+
+class DataView(unittest.TestCase):
+    """What ModalFit's plot shows for a scan. SYNTHETIC files, a made-up model and a real (short) fit."""
+    HEAD, ROWS, ras = XRRExport.HEAD, XRRExport.ROWS, XRRExport.ras
+    MODEL = {"stack_id": "synthetic", "stack": [
+        {"label": "Air", "role": "ambient", "xray": {"sld_real": {"value": 0.0}, "sld_imag": {"value": 0.0}}},
+        {"label": "Film", "structural": {"thickness": {"value": 110, "min": 50, "max": 300}, "roughness": {"value": 3}},
+         "molecular": {"formula": "SiO2", "density": 2.2}},
+        {"label": "Si", "role": "substrate", "structural": {"roughness": {"value": 3}}, "molecular": {"formula": "Si", "density": 2.33}}]}
+
+    def setUp(self):
+        sys.path.append(str(ROOT / "modalfit_chat"))
+        import server
+        self.server = server
+        self.c = server.app.test_client()
+        rows = "".join(f"{0.6 + i * 0.02:.2f} {1e6 / (i + 1) ** 2:.0f} 1\n" for i in range(60))
+        self.wafer, self.sensor = self.ras(({}, rows)), self.ras(({"FILE_SAMPLE": "sensor"}, rows))
+
+    def upload(self, data, name="a.ras"):
+        import io
+        return self.c.post("/api/data/upload", data={"technique": "XRR", "files": (io.BytesIO(data), name)})
+
+    def fit(self):
+        import io
+        import time
+        self.c.post("/api/model/upload", data={"file": (io.BytesIO(json.dumps(self.MODEL).encode()), "m.json")})
+        self.c.post("/api/params/toggle_all", json={"vary": True, "field": "thick"})
+        self.assertEqual(self.c.post("/api/fit/start", json={}).status_code, 200)
+        for _ in range(200):
+            if not self.c.get("/api/fit/status").get_json()["running"]:
+                return
+            time.sleep(.05)
+        self.fail("fit did not finish")
+
+    def predict(self):
+        return self.c.post("/api/predict", json={}).get_json()["results"]["XRR"]
+
+    def test_scan_is_there_without_a_model_and_after_a_page_reload(self):
+        self.assertEqual(self.upload(self.sensor).get_json()["meta"]["sample_in_file"], "sensor")
+        state = self.c.get("/api/model/state").get_json()
+        self.assertFalse(state["loaded"])
+        self.assertEqual((state["exp_data_meta"]["XRR"]["filename"], len(state["exp_data_meta"]["XRR"]["plot"]["Q"])), ("a.ras", 60))
+        self.assertTrue(state["tech_active"]["XRR"])
+
+    def test_fit_label_belongs_to_one_scan_and_one_set_of_values(self):
+        self.upload(self.wafer)
+        self.fit()
+        fit = self.predict()["fit"]
+        params = {p["key"]: p["value"] for p in self.c.get("/api/model/state").get_json()["params"]}
+        self.assertEqual(fit["thickness"], [{"label": "Film", "value_A": params["Film:thick"]}])     # what the fit returned
+        stack = self.c.get("/api/fit/status").get_json()["stack"]
+        self.assertAlmostEqual(stack[1]["structural"]["thickness"]["value"], params["Film:thick"])
+        self.assertEqual(fit["note"], "Preliminary XRR fit \u2014 not independently validated.")
+        self.c.post("/api/params/update", json={"updates": [{"key": "Film:thick", "value": 123}]})
+        self.assertNotIn("fit", self.predict())
+        self.fit()
+        self.assertIn("fit", self.predict())
+        self.upload(self.ras(({}, "0.6 900 1\n1.0 90 1\n")), "other.ras")
+        self.assertNotIn("fit", self.predict())
+
+    def test_a_scan_marked_no_fit_clears_the_model_and_cannot_be_fitted(self):
+        import hashlib
+        import io
+        note = {"sample": "S", "stack": "air / film / metal", "no_fit": "Measured data only."}
+        with mock.patch.dict(self.server.SAMPLE_NOTES, {hashlib.sha256(self.sensor).hexdigest(): note}):
+            self.upload(self.wafer)
+            self.fit()
+            self.c.post("/api/technique/settings", json={"technique": "XRR", "settings": {"scale": 1.9}})
+            r = self.upload(self.sensor, "renamed.ras").get_json()
+            self.assertEqual({k: r["meta"][k] for k in note}, note)
+            self.assertEqual((r["tech_settings"]["XRR"]["scale"], r["tech_settings"]["XRR"]["wavelength_A"]), (1.0, 0.7093))
+            self.assertFalse(self.c.get("/api/model/state").get_json()["loaded"])
+            self.c.post("/api/model/upload", data={"file": (io.BytesIO(json.dumps(self.MODEL).encode()), "m.json")})
+            self.assertEqual(self.predict(), {"error": "Measured data only."})
+            self.c.post("/api/params/toggle_all", json={"vary": True, "field": "thick"})
+            r = self.c.post("/api/fit/start", json={})
+            self.assertEqual((r.status_code, r.get_json()["error"]), (400, "Measured data only."))
+
+    def test_data_cannot_be_swapped_under_a_running_fit(self):
+        self.upload(self.wafer)
+        with self.c.session_transaction() as s:
+            sess = self.server.get_session(s["sid"])
+        sess.fit_running = True
+        self.assertEqual(self.upload(self.sensor).status_code, 400)
+        self.assertEqual(sess.exp_data_meta["XRR"]["sample_in_file"], None)
+        sess.fit_running = False
+
+    def test_the_demo_model_is_a_start_value_not_the_result(self):
+        model = json.loads((ROOT / "examples" / "oxide_on_silicon.json").read_text())
+        t = model["stack"][1]["structural"]["thickness"]
+        self.assertEqual((t["value"], t["min"], t["max"]), (700, 200, 1200))
 
 
 class Software(unittest.TestCase):
@@ -1446,6 +1666,62 @@ class SEWorkflow(Base):
         for q in ("What do Psi and Delta mean in ellipsometry?", "How is Psi calculated from rho in ellipsometry?"):
             names = {f["check"] for f in self.ask(q, FakeOllama({"claims": []}, {"verdicts": [], "reference_statements": []}))["checker"]["findings"]}
             self.assertFalse(names & {"psi_delta", "se_forward"}, q)
+
+
+class Reflectometry(DemoBase):
+    """XRR, NR and QCM through the whole workflow, on the DEMO corpus (synthetic text)."""
+    def test_cited_answer_reproducible_check_and_missing_evidence(self):
+        for tech, question, answer, check, good, lacking in (
+                ("XRR", "How does film thickness change the Kiessig fringes in XRR?", "Thicker films have more closely spaced fringes.",
+                 "specular_q", "What is Q for XRR at 2theta=2\u00b0 and wavelength 1.5406 \u00c5?", "What is Q for XRR at 1\u00b0 and wavelength 1.5406 \u00c5?"),
+                ("NR", "How does deuterium change the contrast in NR?", "Replacing hydrogen with deuterium changes the contrast of a layer.",
+                 "nr_data_layout", "Check my NR file: loader=refnx columns=Q,R,dR,dQ q_unit=1/angstrom dq=fwhm dr=sigma",
+                 "Check my NR file: loader=refnx columns=Q,R,dR,dQ q_unit=1/angstrom"),
+                ("QCM", "How is a raw QCM frequency shift related to the overtone?", "The normalized shift is the raw shift divided by n.",
+                 "qcm_sauerbrey_conditions", 'QCM check: delta_f_hz=-75 delta_f_kind=raw overtone=3 baseline="bare crystal in air" medium=air '
+                 'film=rigid dissipation="same for n=3,5,7" calibration="17.7 ng/cm2/Hz, DEMO sheet"', "My QCM shows -25 Hz. What mass is that?")):
+            with self.subTest(tech):
+                r = self.ask(question, FakeOllama(claim(answer), verdict("not_covered")))
+                self.assertEqual((r["state"], r["answer"][0]["text"]), ("answered", answer))
+                self.assertTrue(r["citations"][0]["title"].startswith("DEMO") and r["citations"][0]["locator"])
+                fake = FakeOllama()
+                r = self.ask(good, fake)
+                f = r["checker"]["findings"][0]
+                self.assertEqual((r["state"], f["check"], f["status"], fake.calls), ("answered", check, "pass", []), f["reasons"])
+                r = self.ask(lacking, fake)
+                self.assertEqual((r["state"], r["checker"]["status"], r["answer"], fake.calls), ("blocked", "insufficient_evidence", [], []))
+
+    def test_ras_question_reaches_the_export_check(self):
+        for q, want in (("Does ModalFit load my .ras file right? scan_axis=theta wavelength_angstrom=1.5406", "fail"),
+                        ("Is the XRR angle in my .ras export theta or 2theta?", "insufficient_evidence")):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual((r["state"], [f["check"] for f in r["checker"]["findings"]][:1], r["checker"]["status"], fake.calls),
+                             ("blocked", ["xrr_ras_export"], want, []), q)
+
+    def test_unreviewed_records_say_so(self):
+        r = self.ask("What is Q for XRR at 2theta=2\u00b0 and wavelength 1.5406 \u00c5?")
+        self.assertIn("not been reviewed by a person", r["checker"]["findings"][0]["review"])
+        with mock.patch.dict(equations.RECORDS["specular_q"], {"human_review": "A. Person, 2026-12-20"}):
+            r = self.ask("What is Q for XRR at 2theta=2\u00b0 and wavelength 1.5406 \u00c5?")
+        self.assertIn("A. Person", r["checker"]["findings"][0]["review"])
+
+
+class ReflectometryScope(Base):
+    def test_another_instrument_or_package_is_not_substituted(self):
+        self.build(self.entry("x", "x.md", "align the reflectometer sample stage", technique="XRR", instrument_model="SmartLab"),
+                   self.entry("n", "n.md", "align the reflectometer sample stage", technique="NR", instrument_model=["BL-4A", "REF_M"]),
+                   self.entry("q", "q.md", "clean the sensor and record the baseline", technique="QCM", instrument_model="QSense"),
+                   self.entry("g", "g.md", "general reflectometer sample stage notes", technique=["XRR", "NR"]))
+        for q in ("How do I align the sample stage for XRR on the Empyrean?", "How do I align the sample stage for NR on BL-4B?",
+                  "How do I align the sample stage for neutron reflectometry on REF_L?", "How do I record the baseline on the openQCM?",
+                  "How do I record the QCM baseline with the NanoVNA-H4?", "How do I align the NR sample stage in Mantid 6.9?",
+                  "How do I align our reflectometer sample stage?", "How do I record the baseline for our QCM setup?"):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual((r["state"], r["answer"], fake.calls), ("abstained", [], []), q)
+        r = self.ask("How do I align the sample stage for NR on BL-4A?", FakeOllama(claim("Align the reflectometer sample stage.")))
+        self.assertEqual(r["citations"][0]["source_id"], "n")
 
 
 class RequestGuard(unittest.TestCase):

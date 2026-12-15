@@ -730,3 +730,8 @@ a{ color: var(--accent); }
 .se-spectrum-field{ display:flex; align-items:center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .se-spectrum-field[hidden]{ display:none; }
 .se-spectrum-field .hint{ margin: 0; }
+
+/* Which file the plot shows, above the plot */
+.data-header{ padding: 10px 14px; font-size: 12.5px; line-height: 1.5; }
+.data-header .data-title{ font-weight: 600; font-size: 14px; }
+.data-header .data-note{ font-weight: 600; }

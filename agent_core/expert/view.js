@@ -31,6 +31,7 @@ window.Expert = (() => {
       Object.entries(known).flatMap(([k, label]) => (f.values[k] || []).map((x) => el("p", "", el("b", "", label + ": "), x))),
       f.citations && f.citations.length ? el("p", "", "Sources: ", f.citations.map((n) => `[${n}]`).join(" ")) : null,
       f.sources.length ? el("p", "expert-small", "Source: " + f.sources.join("; ")) : null,
+      f.review && el("p", "expert-small", f.review),
       el("p", "expert-small", "Does not establish: " + f.does_not_establish));
   }
 

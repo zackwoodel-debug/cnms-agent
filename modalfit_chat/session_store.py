@@ -97,6 +97,7 @@ class SessionState:
         }
         self.tech_active = {"SE": False, "SPR": False, "QCM": False, "XRR": False, "NR": False}
         self.tech_weights = {"SE": 1.0, "SPR": 1.0, "QCM": 1.0, "XRR": 1.0, "NR": 1.0}
+        self.fitted = {}            # technique -> what the last fit was made of (server._fit_state)
         self.fit_log = []
         self.fit_running = False
         self.fit_thread = None

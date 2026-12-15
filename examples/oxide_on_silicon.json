@@ -1,0 +1,65 @@
+{
+ "stack_id": "oxide_on_silicon",
+ "sample_id": "oxide_on_silicon",
+ "version": 1,
+ "n_layers": 1,
+ "_comment": "Starting model for the XRR demo. 700 A is a start value inside wide bounds, not a result. Densities from materials database 0.22.0 (SiO2 id 38, Si id 122).",
+ "stack": [
+  {
+   "label": "Air",
+   "role": "ambient",
+   "material_type": "ambient",
+   "xray": {
+    "sld_real": {
+     "value": 0.0
+    },
+    "sld_imag": {
+     "value": 0.0
+    }
+   },
+   "neutron": {
+    "sld_real": {
+     "value": 0.0
+    },
+    "sld_imag": {
+     "value": 0.0
+    }
+   }
+  },
+  {
+   "label": "SiO2",
+   "role": "layer",
+   "structural": {
+    "thickness": {
+     "value": 700,
+     "min": 200,
+     "max": 1200
+    },
+    "roughness": {
+     "value": 4,
+     "min": 0,
+     "max": 20
+    }
+   },
+   "molecular": {
+    "formula": "SiO2",
+    "density_g_cm3": 2.2
+   }
+  },
+  {
+   "label": "Si",
+   "role": "substrate",
+   "structural": {
+    "roughness": {
+     "value": 4,
+     "min": 0,
+     "max": 20
+    }
+   },
+   "molecular": {
+    "formula": "Si",
+    "density_g_cm3": 2.3128002565764314
+   }
+  }
+ ]
+}

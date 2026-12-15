@@ -7,7 +7,36 @@ must be present, and must open the cited page before acting on an answer.
 |---|---|
 | Supervised SE demo on the development Mac | Ready, with the script below |
 | CPU-only use on another computer | **Not verified.** Run the trial below |
+| XRR import, Q and the wafer fit from two real Rigaku scans | Works through the server; browser check of these files **pending** (section 6) |
+| XRR, NR and QCM literature answers | **Fixture only.** No real documents were supplied |
 | The CNMS instrument (model, CompleteEASE version, lab procedure) | **Not verified.** Nothing indexed describes it |
+
+## Walkthrough for Aiden (about 10 minutes, on the development Mac)
+
+Start both pages, each in its own terminal, from the project folder:
+
+```bash
+conda activate cnms-agent && python web_ui.py                                           # http://localhost:8501
+conda activate cnms-agent && cd modalfit_chat && MODALFIT_PORT=5050 python server.py    # http://localhost:5050
+```
+
+**One live SE question.** Open http://localhost:8501 and tick **Expert mode**. Ask:
+"What is the Parameter Uniqueness test in CompleteEASE 6.54?" It takes up to 30 seconds. Open PDF pages 143 and 144
+of the manual and compare. The wording and the number of statements change between runs.
+
+**The real XRR scans.** Open http://localhost:5050. The data appear in the middle of the page, on the **XRR** tab, under
+a line that starts with "Data:".
+
+1. Oxide wafer: in the XRR box on the left, **Load data**, choose `Woollam_600A_SiO2.rasx`, **Load**. You see measured R against Q (Å⁻¹).
+2. Wafer fit: **Load model…**, choose `examples/oxide_on_silicon.json`. On the right click **Thick** and **Rough**, and tick
+   **XRR scale factor**. In the XRR box open **Settings** and set *Q fit min* to 0.045 and *Q fit max* to 0.3.
+   Below the plot choose **Differential Evolution**, then **Run fit** (about 10 seconds).
+   You see the fit over the data, "Preliminary XRR fit — not independently validated." and the fitted thickness.
+   If it says "poor fit", a setting was missed: the default settings give a wrong thickness (583 or 699 Å).
+3. Coated sensor: **Replace data**, choose `260608_PS-QCM_1.ras`, **Load**. You see measured data and the stack
+   air / polystyrene / Au / Cr / quartz. The wafer model and its thickness are gone, and the page refuses to fit this scan.
+
+XRR literature answers, NR and QCM analysis are **fixture only**: do not demonstrate them as real.
 
 ## 1. Turn Expert mode off
 
@@ -56,6 +85,15 @@ python -m agent_core.expert ask "How do I turn on the lamp of the CNMS ellipsome
 | 4. Version 6.51 | No answer; says 6.54 is indexed | |
 | 5. CNMS lamp | No answer; says nothing describes the CNMS instrument | It used to give another lab's button positions. |
 
+Saved answers compared with the retrieved text (2026-12-15):
+
+| Question | Verdict |
+|---|---|
+| 1 | Supported by pages 143 and 144, in the terminal and in the browser. Leaves out "within the given model" |
+| 2 | Calculated, correct |
+| 3 | The "No" is supported. Two added model lines are weak: "Parameter Uniqueness test is needed" overstates its sources, and "Add surface roughness layer for better fit" comes from one WVASE example and is off topic |
+| 4, 5 | Correctly not answered |
+
 These five were chosen because they work. Question 1 replaced "How do I run a recipe in CompleteEASE 6.54?",
 whose answer mixes in Recipe Scheduler steps and missed the main step ("click Measure", PDF page 48) in 1 of 6 runs. They do not show how often other questions are answered well.
 
@@ -79,6 +117,14 @@ and wording changes between runs.
 Linux, macOS or WSL2. Native Windows is not supported (`setup.sh` is a bash script, and
 `test_agent.py` needs a Unix terminal device).
 
+**Make the folder to hand over** on the development Mac. The script copies a fixed list of files, replaces
+site addresses and user names with placeholders, and stops if any are left. It leaves out the PDFs, indexes,
+backups, data, materials database and MultiMULES GUI:
+
+```bash
+bash package_handoff.sh ~/cnms-agent-handoff
+```
+
 **Once, online.** Install [Miniconda](https://docs.conda.io/en/latest/miniconda.html),
 [Ollama](https://ollama.com/download) and Poppler (`brew install poppler` or
 `sudo apt install poppler-utils`). Then, in the project folder:
@@ -86,6 +132,10 @@ Linux, macOS or WSL2. Native Windows is not supported (`setup.sh` is a bash scri
 ```bash
 bash setup.sh          # Python packages, qwen2.5:3b (about 2 GB), nomic-embed-text (about 300 MB)
 ```
+
+Model licences, read on 2026-12-15 with `ollama show --license`: `qwen2.5:3b` has the **Qwen Research License**,
+which allows research and evaluation but not commercial use. `nomic-embed-text` is Apache 2.0.
+Each computer downloads its own copy. Do not pass on the model files.
 
 **From here on, offline.** Turn Wi-Fi off and unplug the network. If Ollama is not running, start it in
 its own terminal with `OLLAMA_NO_CLOUD=1 ollama serve`. Leave the NanoVNA unplugged.
@@ -157,3 +207,82 @@ licence, the library, or the manual supplied with the instrument.
    print the path. If it prints nothing, add `expert_data/` to `.gitignore`.
 5. A CNMS procedure needs "CNMS" in its manifest title and `source_type: lab_procedure`. Without one,
    questions about "our" or the CNMS instrument are not answered.
+
+## 6. XRR, NR and QCM
+
+### What ran
+
+| | Sources available | Checks | Run on real data | Missing | Readiness |
+|---|---|---|---|---|---|
+| SE | 13 indexed documents (CompleteEASE 6.54 manual, books, papers) | Psi/Delta, film prediction, Cauchy, low MSE, version | Live answers compared with PDF pages. No lab SE scan | submodel, installed CompleteEASE version, CNMS procedure | Supervised demo |
+| XRR | None | Specular Q, scan axis and wavelength | Two SmartLab scans imported, Q checked. One oxide fit | manual, SOP, reference thickness, Au and Cr thickness of the sensor | Import and Q: supervised demo. Literature: fixture only |
+| NR | None | Columns, units, dQ convention | None | everything below | Fixture only |
+| QCM | None | Conditions for Sauerbrey, never a mass | None | everything below | Fixture only |
+
+"Fixture only" means invented demo texts or synthetic numbers. `tests/test_expert.py` is offline, with a fake model.
+
+### The two real XRR scans (2026-12-15)
+
+The scans stay out of the project. Run it again with:
+
+```bash
+python tests/accept_xrr.py /path/to/wafer.rasx --fit --plot fit.png     # needs the materials database
+python tests/accept_xrr.py /path/to/sensor.ras
+```
+
+| Stage | Oxide wafer (`.rasx`) | PS-coated sensor (`.ras`) |
+|---|---|---|
+| Format and scan | PASS: ZIP with one 2theta/omega scan | PASS: text, one 2theta/omega scan |
+| Import | PASS, after a fix: the file could not be opened | PASS, after a fix: 1.5406 Å was used silently instead of the recorded 1.540593 Å |
+| Q, 2theta = 2° | PASS: 0.14235649 1/Å | PASS: 0.14235649 1/Å |
+| Materials | PASS: database 0.22.0, SiO2 (id 38, 2.200 g/cm3) and Si (id 122, 2.313 g/cm3) | Not run |
+| Prediction and fit | Fitted estimate: oxide 600.6 Å | BLOCKED: Au and Cr thicknesses unspecified, no scan from before coating |
+| Data view, through the page's server routes | PASS: file, data, fit, label | PASS: file, data, stack; wafer model and fit cleared |
+| Data view, seen in a browser | **PENDING**: not yet run with this file | **PENDING**: not yet run with this file |
+| Expert Q check | PASS. Without theta/2theta it gives no Q | PASS. Same |
+| Expert literature answer | BLOCKED: no XRR document indexed | BLOCKED: same |
+
+About the 600.6 Å:
+
+- Not validated: no independent thickness was supplied. The sample name in the file, "Woollam 600 A SiO2 on Si", is an
+  operator's label. It is also the only evidence for the layer stack.
+- Searched from 200 to 1200 Å. Also fitted: both roughnesses (5.1 and 2.4 Å), scale and background. Densities fixed at database values,
+  angular resolution at ModalFit's 0.03°.
+- Other Q ranges gave 599.3 to 600.8 Å. Using the mean K-alpha wavelength instead of K-alpha1 would add 0.5 Å.
+  The effect of an angle offset and of the densities was not tested.
+- Reduced chi-squared is 1.03, but that depends on assumed errors: sqrt(counts), a 1% floor and 0.004°. The file records no
+  uncertainty, and many of its "counts" are not whole numbers. The model is up to 20% low near Q = 0.045 and does not follow the data above 0.32.
+- The database's Si density is below the usual 2.329 g/cm3. Ask the database owner.
+- ModalFit computes Q at import. Changing the wavelength setting later does not recalculate Q.
+
+The browser check used a synthetic 450 Å scan, because the browser tool was not allowed to read the Downloads folder.
+
+The sensor is spin-cast polystyrene on a Quartz Pro QCM5140CrAu120-050-Q: air / polystyrene / Au / Cr / quartz. The scan's critical
+edge near 2theta = 1.07° agrees with a gold surface layer (1.11°). ModalFit recognises this scan by its content
+(`modalfit_chat/sample_notes.json`) and refuses to fit it. It says nothing about QCM sweeps or Sauerbrey.
+
+### Still blocking
+
+**Security**
+- The public `main` branch has no protection against requests from other websites until `expert-mode` is merged.
+- There is no login. Keep both servers on this computer only.
+
+**Clean install**
+- Not rehearsed. `setup.sh` downloads packages and models, which needs your approval. The packaged copy passed both test files, but in the
+  existing Python environment.
+
+**Not passing**
+- `multimules/tests/test_serial_bridge.py` (NanoVNA bridge with a fake device) hung on the development Mac and gave no result.
+  It is not part of the Expert mode package.
+
+**CPU-only**
+- Not run. Use section 4.
+
+### What to ask for
+
+| Who | What |
+|---|---|
+| XRR owner | Which lab's SmartLab measured these scans; software version; manual; SOP; whether intensities were already corrected; wafer certificate or ellipsometry thickness |
+| Whoever made the sensor | Au and Cr thickness from Quartz Pro; a scan of an uncoated sensor from the same batch |
+| NR beamline | Beamline name; reduction software and version; one reduced file with a description of its columns; whether dQ is sigma or FWHM; fitting package and version |
+| QCM owner | Instrument and software version; SOP; sensor data sheet with its mass sensitivity; one sweep with its bare-sensor baseline; whether shifts are raw or divided by the overtone |

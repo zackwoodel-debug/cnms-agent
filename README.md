@@ -239,8 +239,9 @@ gets only the check's result, so ask for explanations separately.
 | Check | Needs | Pass means | Does not show |
 |---|---|---|---|
 | Specular Q | `theta` or `2theta` in degrees, wavelength in Å | the arithmetic of Q = 4π sin(θ)/λ is right | alignment, offsets, anything about a fit |
+| Rigaku `.ras`/`.rasx` scan | `scan_axis=2theta/omega`, `wavelength_angstrom` | the axis and wavelength you declared are what ModalFit's loader accepts | what the file really contains |
 | NR file layout | `loader=modalfit` or `refnx`, `columns=Q,R,dR,dQ`, `q_unit=1/angstrom`, `dq=fwhm` or `sigma`, `dr=sigma` | the layout you declared matches that loader | that the file really looks like that |
-| QCM Sauerbrey conditions | `delta_f_hz`, `delta_f_kind=raw` or `normalized`, `overtone`, `baseline`, `medium`, `film`, `dissipation`, `calibration` | every condition was stated | that they are true, or any mass |
+| QCM Sauerbrey conditions | `delta_f_hz`, `delta_f_kind=raw` or `normalized`, `overtone`, `baseline`, `medium`, `film`, `dissipation`, `calibration="<number> ng/cm2/Hz, <sensor data sheet>"` | every condition was stated | that they are true, or any mass |
 | Psi and Delta | `r_p`, `r_s` and `rho = tan(Psi) exp(i Delta)` (or `exp(-i Delta)`) in the question | the arithmetic is right, with 0° ≤ Δ < 360° | that your r_p and r_s are right |
 | SE prediction | `wavelength_nm`, `aoi_deg`, `ambient_n`, `film_n`, `film_k`, `film_thickness_nm`, `substrate_n`, `substrate_k` | ModalFit's SE model and a separate analytic formula agree within 1e-6° for one flat film | that the numbers describe your sample |
 | Cauchy | the word Cauchy | you said the film is transparent | where it really absorbs |
@@ -249,6 +250,7 @@ gets only the check's result, so ask for explanations separately.
 
 The equations, their source pages, units and test cases are in `agent_core/expert/equations.py`.
 They were compared with the PDF pages by an AI assistant, so a person should review them once.
+Until someone fills in `human_review` for a record, each result that uses it says it is provisional.
 SE predictions use the n and k you type. They are not looked up, and k ≥ 0 means absorption.
 
 Anything missing gives `insufficient_evidence`, never a guess. Fit questions always carry a

@@ -67,6 +67,8 @@ def show(r):
                 say(f"    {label.replace('_', ' ')}: {x}")
         for n in f.get("citations", []):
             say(f"    source [{n}]")
+        if f.get("review"):
+            say(f"    {f['review']}")
         for x in f["sources"]:
             say(f"    source: {x}")
         say(f"    does not establish: {f['does_not_establish']}")

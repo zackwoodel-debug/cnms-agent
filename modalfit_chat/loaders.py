@@ -11,7 +11,9 @@ gets fitted is exactly what CompleteEASE's own export would have produced.
 """
 
 import re
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
@@ -100,63 +102,97 @@ def load_se_completeease(filepath, spectrum=-1):
     return df, meta
 
 
-def load_xrr_rigaku(filepath):
-    """Rigaku .ras -> DataFrame(angle deg, intensity, intensity_err, Q, R)."""
-    fp = Path(filepath)
-    metadata, data_lines, inside = {}, [], False
-    with open(fp, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            s = line.strip()
-            if s == "*RAS_INT_START":
-                inside = True
-                continue
-            if s == "*RAS_INT_END":
-                inside = False
-                continue
-            if inside:
-                if s and not s.startswith("*"):
-                    data_lines.append(s)
-                continue
-            if s.startswith("*"):
-                kv = s[1:].strip().split(" ", 1)
-                if len(kv) == 2:
-                    metadata[kv[0].strip()] = kv[1].strip()
-    if not data_lines:
-        with open(fp, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                s = line.strip()
-                if s and not s.startswith("*"):
-                    data_lines.append(s)
-    rows = []
-    for line in data_lines:
-        parts = line.split()
-        try:
-            row = [float(p) for p in parts[:3]]
-            if len(row) == 2:
-                row.append(0.0)
-            rows.append(row)
-        except ValueError:
-            continue
-    if not rows:
-        raise ValueError(f"No numeric XRR data found in {fp.name}")
-    df = pd.DataFrame(rows, columns=["angle (deg)", "intensity (counts)",
-                                      "intensity_err (counts)"])
-    raw_wl = metadata.get("MEAS_COND_WAVELENGTH_1", "1.5406") or "1.5406"
+def _rigaku_frame(name, scans):
+    """[(header, rows)] -> DataFrame(angle deg = 2theta, intensity, attenuator, Q, R[, R_err]) and metadata.
+
+    Uses the one coupled 2theta/omega scan in the file. Axis, units and wavelength must be recorded
+    in the file: nothing is assumed, because a wrong guess only shows up later as a wrong thickness."""
+    axes = [h.get("MEAS_SCAN_AXIS_X") for h, _ in scans]
+    specular = [i for i, axis in enumerate(axes) if axis in ("TwoThetaOmega", "TwoThetaTheta")]
+    if len(specular) != 1:
+        raise ValueError(f"{name}: need one scan on a coupled 2theta/omega axis, found {len(specular)} specular scans. "
+                         f"Scan axis recorded in the file: {', '.join(str(a) for a in axes) or 'none'}.")
+    header, rows = scans[specular[0]]
+    if header.get("MEAS_SCAN_UNIT_X") != "deg":
+        raise ValueError(f"{name}: angle unit must be deg, the file records {header.get('MEAS_SCAN_UNIT_X')!r}.")
+    wave, unit = header.get("MEAS_COND_XG_WAVE_TYPE") or "", header.get("HW_XG_WAVE_LENGTH_UNIT")
     try:
-        wl_A = float(str(raw_wl).split()[0])
-    except (ValueError, IndexError):
-        wl_A = 1.5406
-    theta_rad = np.radians(df["angle (deg)"].values.astype(float) / 2.0)
-    df["Q (A^-1)"] = 4.0 * np.pi * np.sin(theta_rad) / wl_A
-    I = df["intensity (counts)"].values.astype(float)
+        wl_A = float(header.get("HW_XG_WAVE_LENGTH_ALPHA1"))
+    except (TypeError, ValueError):
+        wl_A = 0.0
+    if not (0 < wl_A < 100) or unit != "Angstrom" or not wave.startswith("Ka"):
+        raise ValueError(f"{name}: no usable K-alpha wavelength in angstroms in the file "
+                         f"(line {wave or 'not recorded'}, unit {unit or 'not recorded'}).")
+    if not rows:
+        raise ValueError(f"No numeric XRR data found in {name}")
+    df = pd.DataFrame(rows, columns=["angle (deg)", "intensity", "attenuator"]).astype(float)
+    if not (df["attenuator"] == 1).all():
+        raise ValueError(f"{name}: the attenuator column is not 1 everywhere. This loader does not apply attenuator "
+                         "corrections; export corrected data.")
+    df["Q (A^-1)"] = 4.0 * np.pi * np.sin(np.radians(df["angle (deg)"] / 2.0)) / wl_A
+    I = df["intensity"].to_numpy()
     I0 = float(I[0]) if float(I[0]) > 0 else 1.0
     df["R"] = I / I0
-    # .ras carries no error column (the 3rd column is the attenuator
-    # coefficient, not an uncertainty), so use counting statistics:
-    # sigma_I = sqrt(I), floored at one count for empty high-Q bins.
-    # Without this XRR chi^2 had no absolute scale at all.
-    df["R_err"] = np.sqrt(np.maximum(I, 1.0)) / I0
-    return df, metadata
+    counts = header.get("MEAS_SCAN_UNIT_Y") == "counts"
+    if counts:
+        # The file has no error column: sigma_I = sqrt(I), floored at one count for empty high-Q bins.
+        # Without this XRR chi^2 had no absolute scale at all.
+        df["R_err"] = np.sqrt(np.maximum(I, 1.0)) / I0
+    return df, {**header, "wavelength_A": wl_A, "wavelength_source": f"K-alpha1 as recorded (line type {wave})",
+                "scan_axis": header["MEAS_SCAN_AXIS_X"], "intensity_unit": header.get("MEAS_SCAN_UNIT_Y") or "not recorded",
+                "R_err_source": "estimated as sqrt(counts); the file records no uncertainty" if counts
+                else "none: the file records no uncertainty and the intensity unit is not counts"}
+
+
+def load_xrr_rigaku(filepath):
+    """Rigaku .ras text file."""
+    fp = Path(filepath)
+    header, rows, scans, inside = {}, [], [], False
+    for line in fp.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s == "*RAS_HEADER_START":
+            header = {}
+        elif s == "*RAS_INT_START":
+            inside, rows = True, []
+        elif s == "*RAS_INT_END":
+            inside = False
+            scans.append((header, rows))
+        elif inside and s:
+            rows.append([float(x) for x in s.split()])
+        elif s.startswith("*"):
+            key, _, value = s[1:].partition(" ")
+            header[key] = value.strip().strip('"')
+    return _rigaku_frame(fp.name, scans)
+
+
+_RASX_MAX_BYTES = 50_000_000
+
+
+def load_xrr_rasx(filepath):
+    """Rigaku .rasx: a ZIP with DataN/ProfileN.txt and DataN/MesurementConditionsN.xml (spelled that way) per scan."""
+    fp = Path(filepath)
+    scans = []
+    try:
+        with zipfile.ZipFile(fp) as z:
+            if sum(i.file_size for i in z.infolist()) > _RASX_MAX_BYTES:
+                raise ValueError(f"{fp.name}: the RASX archive is too large when unpacked.")
+            for name in sorted(n for n in z.namelist() if re.fullmatch(r"Data\d+/Profile\d+\.txt", n)):
+                xml = z.read(re.sub(r"Profile(\d+)\.txt$", r"MesurementConditions\1.xml", name))
+                if b"<!DOCTYPE" in xml:
+                    raise ValueError(f"{fp.name}: DOCTYPE is not allowed in RASX metadata.")
+                root = ElementTree.fromstring(xml)
+                header = {(p.findtext("string") or "").lstrip("*"): p[-1].text or "" for p in root.iterfind("RASHeader/Pair")}
+                for key, path in (("MEAS_SCAN_AXIS_X", "ScanInformation/AxisName"), ("MEAS_SCAN_UNIT_X", "ScanInformation/PositionUnit"),
+                                  ("MEAS_SCAN_UNIT_Y", "ScanInformation/IntensityUnit"),
+                                  ("MEAS_COND_XG_WAVE_TYPE", "HWConfigurations/XrayGenerator/WaveType"),
+                                  ("HW_XG_WAVE_LENGTH_ALPHA1", "HWConfigurations/XrayGenerator/WavelengthKalpha1"),
+                                  ("FILE_SAMPLE", "GeneralInformation/SampleName")):
+                    header[key] = root.findtext(path)
+                rows = [[float(x) for x in l.split()] for l in z.read(name).decode("utf-8-sig").splitlines() if l.strip()]
+                scans.append((header, rows))
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as e:
+        raise ValueError(f"{fp.name}: not a readable RASX file ({e}).") from e
+    return _rigaku_frame(fp.name, scans)
 
 
 def load_xrr_generic(filepath):
@@ -268,6 +304,7 @@ def load_spr_generic(filepath):
 LOADERS_BY_EXT = {
     ".dat": load_se_jaw,
     ".ras": load_xrr_rigaku,
+    ".rasx": load_xrr_rasx,
 }
 
 
@@ -280,6 +317,13 @@ def sniff_and_load(filepath, technique, se_spectrum=-1):
             return load_se_completeease(fp, spectrum=se_spectrum)
         return load_se_jaw(fp)
     if technique == "XRR":
+        with open(fp, "rb") as f:
+            start = f.read(4)
+        # the content decides, so a renamed file still loads
+        if start == b"*RAS":
+            return load_xrr_rigaku(fp)
+        if start == b"PK\x03\x04" or ext == ".rasx":
+            return load_xrr_rasx(fp)
         if ext == ".ras":
             return load_xrr_rigaku(fp)
         return load_xrr_generic(fp)

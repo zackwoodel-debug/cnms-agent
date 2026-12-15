@@ -6,6 +6,8 @@ Page numbers were read from the PDF page images, not from extracted text.
 _FUJIWARA = "Fujiwara, Spectroscopic Ellipsometry: Principles and Applications (2007)"
 _REVIEW = "transcribed and compared with the page image by Claude Code on 2026-12-15; not yet reviewed by a person"
 
+# human_review: None until a person has checked the source, equation, units, conventions and where it applies.
+# Then write who and when: "Name, 2026-12-20". Until then every result that uses the record says it is provisional.
 RECORDS = {
     "specular_q": {
         "formula": "Q = 4 pi sin(theta) / lambda",
@@ -15,7 +17,8 @@ RECORDS = {
         "assumptions": ["specular, elastic reflection", "Q outside the sample"],
         "test_case": {"inputs": {"angle_deg": 2, "convention": "2theta", "wavelength_angstrom": 1.5406},
                       "expected": {"q_inv_angstrom": 0.14235584}, "tolerance": 1e-8},
-        "reviewed": "test value supplied by the project owner"},
+        "reviewed": "test value supplied by the project owner",
+        "human_review": None},
     "qcm_overtone_normalization": {
         "formula": "normalized shift = raw shift / n",
         "source": "Definition of the overtone-normalized shift; no indexed document page yet",
@@ -23,9 +26,10 @@ RECORDS = {
         "conventions": "a raw shift is divided by n, a normalized one is used as it is",
         "assumptions": ["no mass is calculated"],
         "test_case": {"inputs": {"delta_f_hz": -75, "delta_f_kind": "raw", "overtone": 3, "baseline": "bare crystal",
-                                 "medium": "air", "film": "rigid", "dissipation": "stated", "calibration": "stated"},
+                                 "medium": "air", "film": "rigid", "dissipation": "stated", "calibration": "17.7 ng/cm2/Hz, test sheet"},
                       "expected": {"normalized_shift_hz": -25}, "tolerance": 1e-12},
-        "reviewed": "definition only"},
+        "reviewed": "definition only",
+        "human_review": None},
     "psi_delta": {
         "formula": "rho = r_p / r_s; Psi = atan|rho|; Delta = arg(rho) for rho = tan(Psi) exp(+i Delta), "
                    "-arg(rho) for rho = tan(Psi) exp(-i Delta)",
@@ -35,7 +39,8 @@ RECORDS = {
         "assumptions": ["isotropic sample (no p-s conversion)", "r_p and r_s use the same time and sign convention"],
         "test_case": {"inputs": {"r_p": "0.5i", "r_s": "1", "rho_convention": "+i"},
                       "expected": {"psi_deg": 26.56505118, "delta_deg": 90.0}, "tolerance": 1e-7},
-        "reviewed": _REVIEW},
+        "reviewed": _REVIEW,
+        "human_review": None},
     "nk_convention": {
         "formula": "optics: N = n - ik with rho = tan(Psi) exp(+i Delta); physics: N = n + ik with rho = tan(Psi) exp(-i Delta)",
         "source": f"{_FUJIWARA}, Table A2.1, PDF page 359; PDF pages 96 and 97 (printed 83 and 84)",
@@ -43,7 +48,8 @@ RECORDS = {
         "conventions": "k >= 0 for absorption in both",
         "assumptions": ["the source's own pairing; some authors keep exp(+i Delta) with n + ik, which reverses the sign of Delta"],
         "test_case": None,
-        "reviewed": _REVIEW},
+        "reviewed": _REVIEW,
+        "human_review": None},
     "se_forward": {
         "formula": "r_012 = (r_01 + r_12 exp(-2i beta)) / (1 + r_01 r_12 exp(-2i beta)) for p and s; beta = 2 pi d N_1 cos(theta_1) / lambda; "
                    "r_p = (N_t cos_i - N_i cos_t) / (N_t cos_i + N_i cos_t); r_s = (N_i cos_i - N_t cos_t) / (N_i cos_i + N_t cos_t); "
@@ -60,7 +66,8 @@ RECORDS = {
         "test_case": {"inputs": {"wavelength_nm": 632.8, "aoi_deg": 60, "ambient_n": 1, "film_n": 1.5, "film_k": 0,
                                  "film_thickness_nm": 632.8 / (2 * 1.5 * (1 - (0.75 / 1.5 ** 2)) ** 0.5), "substrate_n": 2, "substrate_k": 0},
                       "expected": {"psi_deg": 5.238, "delta_deg": 180.0}, "tolerance": 0.001},
-        "reviewed": _REVIEW},
+        "reviewed": _REVIEW,
+        "human_review": None},
     "cauchy_transparency": {
         "formula": "n(lambda) = A + B/lambda^2 + C/lambda^4 + ..., k = 0",
         "source": f"{_FUJIWARA}, Eq. (5.17), PDF page 183 (printed 170)",
@@ -68,5 +75,18 @@ RECORDS = {
         "conventions": "a rule, not a calculation",
         "assumptions": ["the film does not absorb anywhere in the fitted range"],
         "test_case": None,
-        "reviewed": _REVIEW},
+        "reviewed": _REVIEW,
+        "human_review": None},
 }
+
+CHECKS = {"qcm_sauerbrey_conditions": "qcm_overtone_normalization"}      # check name -> record, where they differ
+
+
+def review_note(check):
+    """Whether a person reviewed the equation behind a check. Separate from the check's own result."""
+    record = RECORDS.get(CHECKS.get(check, check))
+    if record is None:
+        return None
+    if record["human_review"]:
+        return f"Equation record reviewed by {record['human_review']}."
+    return "Provisional: this equation record has not been reviewed by a person yet."

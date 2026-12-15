@@ -10,6 +10,7 @@ Then open http://localhost:5000
 """
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -30,7 +31,7 @@ import loaders as L
 import datafed_integration as DF
 import materials_service as MS
 import paths
-from session_store import get_session, new_session_id
+from session_store import SessionState, get_session, new_session_id
 
 BASE_DIR = Path(__file__).resolve().parent      # code only (templates, static)
 # User data lives under ~/modalfit/data, never inside a release directory:
@@ -44,6 +45,10 @@ app = Flask(__name__, static_folder="static", template_folder="templates")
 app.secret_key = os.environ.get("MODALFIT_SECRET", "dev-secret-change-me")
 
 TECHNIQUES = ["SE", "SPR", "QCM", "XRR", "NR"]
+
+# What people told us about a measured file, by the SHA-256 of its content: sample, stack, and
+# no_fit = why a fit of it would mean nothing. Such a scan is shown as measured data only.
+SAMPLE_NOTES = json.loads(Path(__file__).with_name("sample_notes.json").read_text(encoding="utf-8"))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -279,7 +284,8 @@ def model_upload():
 def model_state():
     sess = _sess()
     if sess.stack is None:
-        return jsonify({"loaded": False})
+        return jsonify({"loaded": False, "tech_active": sess.tech_active, "tech_settings": sess.tech_settings,
+                        "exp_data_meta": sess.exp_data_meta})
     return jsonify({
         "loaded": True,
         "model_meta": sess.model_meta,
@@ -540,7 +546,7 @@ def data_upload():
         display_meta = _load_technique_file_into_session(
             sess, technique, saved_paths, se_spectrum=se_spectrum)
     except Exception as exc:
-        return jsonify({"error": f"Could not parse {technique} data: {exc}"}), 400
+        return jsonify({"error": f"Could not load {technique} data: {exc}"}), 400
 
     return jsonify({
         "ok": True,
@@ -560,6 +566,8 @@ def _load_technique_file_into_session(sess, technique, paths, se_spectrum=-1):
     DataFed routes so this behavior can't silently drift between them.
     Returns the display-meta dict for the loaded technique.
     """
+    if sess.fit_running:            # the fit reads exp_data live and writes its result into the model
+        raise RuntimeError("a fit is running; wait until it has finished")
     if technique == "QCM" and len(paths) > 1:
         tech_dir = paths[0].parent
         data, meta = L.load_qcm_imes_folder(tech_dir)
@@ -574,6 +582,12 @@ def _load_technique_file_into_session(sess, technique, paths, se_spectrum=-1):
         data, meta = L.sniff_and_load(path, technique, se_spectrum=se_spectrum)
         paths = [path] + [p for p in paths if p != path]
     physics_ready, display_meta = _to_physics_ready(technique, data, meta, paths)
+    sha = hashlib.sha256(paths[0].read_bytes()).hexdigest() if paths[0].is_file() else None
+    display_meta.update({"sha256": sha, "sample_in_file": (meta or {}).get("FILE_SAMPLE"), **SAMPLE_NOTES.get(sha, {})})
+    if display_meta.get("no_fit"):  # the loaded model and its fitted values describe another sample
+        sess.stack = sess.raw_stack = None
+        sess.params, sess.model_meta = [], {}
+        sess.tech_settings[technique] = SessionState().tech_settings[technique]
     if technique == "SE" and meta and meta.get("converted_dat"):
         conv = Path(meta["converted_dat"])
         sess.converted_files["SE"] = conv
@@ -627,17 +641,10 @@ def _to_physics_ready(technique, data, meta, saved_paths):
         R_err = df["R_err"].to_numpy(dtype=float) if "R_err" in df.columns else None
         dQ = df["dQ"].to_numpy(dtype=float) if "dQ" in df.columns else None
         physics_ready = (Q, R, R_err, dQ)
-        wl_A = None
-        if meta:
-            raw_wl = meta.get("MEAS_COND_WAVELENGTH_1")
-            if raw_wl:
-                try:
-                    wl_A = float(str(raw_wl).strip().strip('"').split()[0])
-                except (ValueError, IndexError):
-                    wl_A = None
         disp = {
             "filename": saved_paths[0].name, "n_points": len(Q),
-            "wavelength_A": wl_A, "has_dQ": dQ is not None,
+            **{k: meta[k] for k in ("wavelength_A", "wavelength_source", "scan_axis", "intensity_unit", "R_err_source") if k in meta},
+            "has_dQ": dQ is not None,
             "plot": {"Q": Q.tolist(), "R": R.tolist()},
         }
         return physics_ready, disp
@@ -748,6 +755,9 @@ def predict():
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
                 out[tech] = _predict_one(sess, tech, vp, n_free)
+                if tech in sess.fitted and sess.fitted[tech]["state"] == _fit_state(sess, tech):
+                    out[tech]["fit"] = {"note": f"Preliminary {tech} fit \u2014 not independently validated.",
+                                        "thickness": sess.fitted[tech]["thickness"]}
                 if caught:
                     out[tech]["warnings"] = [str(w.message) for w in caught]
         except Exception as exc:
@@ -755,7 +765,15 @@ def predict():
     return jsonify({"ok": True, "results": out})
 
 
+def _fit_state(sess, tech):
+    """Everything a fitted curve depends on. Any later change means the curve on screen is no longer that fit."""
+    return json.dumps([sess.stack, {p.key: p.value for p in sess.params}, sess.tech_settings.get(tech),
+                       sess.exp_data_meta.get(tech, {}).get("sha256")], sort_keys=True, default=str)
+
+
 def _predict_one(sess, tech, vp, n_free=0):
+    if sess.exp_data_meta.get(tech, {}).get("no_fit"):
+        raise ValueError(sess.exp_data_meta[tech]["no_fit"])
     stack = sess.stack
     s = sess.tech_settings.get(tech, {})
 
@@ -945,6 +963,9 @@ def fit_start():
         active = {t: bool(sess.tech_active.get(t)) for t in TECHNIQUES}
         if not any(active.get(t) and t in sess.exp_data for t in TECHNIQUES):
             return jsonify({"error": "No active technique has experimental data loaded."}), 400
+        for t in TECHNIQUES:
+            if active.get(t) and sess.exp_data_meta.get(t, {}).get("no_fit"):
+                return jsonify({"error": sess.exp_data_meta[t]["no_fit"]}), 400
 
         sess.fit_running = True
         sess.fit_stop_flag = False
@@ -975,6 +996,9 @@ def fit_start():
                 vp_final = {p.key: p.value for p in sess.params}
                 sess.stack = P._apply_vary_params(sess.stack, vp_final)
                 _params_to_settings(sess)     # fitted scale / dtheta / bkg -> settings panel
+                thickness = [{"label": p.key[:-len(":thick")], "value_A": p.value} for p in vary_specs if p.key.endswith(":thick")]
+                sess.fitted = {t: {"state": _fit_state(sess, t), "thickness": thickness}
+                               for t in TECHNIQUES if active[t] and t in sess.exp_data}
             except Exception as exc:
                 _cb(f"[ERROR] {exc}")
                 _cb(traceback.format_exc())
@@ -1000,6 +1024,8 @@ def fit_status():
         "params": [p.to_dict() for p in sess.params],
         "tech_settings": sess.tech_settings,
     }
+    if not sess.fit_running and sess.stack is not None:
+        payload["stack"] = _stack_for_display(sess.stack)      # the Stack panel shows the fitted thickness
     # Live curves: only while the fit runs (the final state comes from a
     # normal /api/predict) and only when there is a newer best than the
     # client already drew.

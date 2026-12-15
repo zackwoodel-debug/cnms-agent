@@ -57,10 +57,27 @@ async function loadModelState() {
   const data = await api('/api/model/state');
   if (!data || !data.loaded) {
     state.modelLoaded = false;
+    state.techActive = data.tech_active || state.techActive;      // data can be there without a model
+    state.techSettings = data.tech_settings || state.techSettings;
+    state.expDataMeta = data.exp_data_meta || {};
     renderAll();
     return;
   }
   applyModelPayload(data);
+}
+
+// New data: forget the curve drawn for the old data. A scan marked no_fit also unloads the model (server does the same).
+function applyNewData(tech, meta) {
+  state.expDataMeta[tech] = meta;
+  state.techActive[tech] = true;
+  delete state.lastResults[tech];
+  if (meta.no_fit) {
+    Object.assign(state, { modelLoaded: false, modelMeta: {}, stack: [], params: [], lastResults: {} });
+    document.getElementById('fit-log').hidden = true;
+    setFitStatus('', '');
+  }
+  renderAll();
+  renderOverallChi2();
 }
 
 function showLoadLog(lines) {
@@ -624,6 +641,7 @@ async function clearData(tech) {
   try {
     await api('/api/data/clear', { method: 'POST', body: { technique: tech } });
     delete state.expDataMeta[tech];
+    delete state.lastResults[tech];
     state.techActive[tech] = false;
     renderTechniqueList();
     renderPlotGrid();
@@ -655,7 +673,7 @@ function ensureSeSpectrumField() {
 const DATA_HINTS = {
   SE: 'J.A. Woollam .dat export, or a raw CompleteEASE .SE / .iSE file (converted automatically; the angle of incidence is read from the file).',
   SPR: 'Generic whitespace/comma angle_deg,R[,dR] text file.',
-  XRR: 'Rigaku .ras file, or a generic whitespace/comma Q,R[,dR] text file.',
+  XRR: 'Rigaku .ras or .rasx file, or a generic whitespace/comma Q,R[,dR] text file.',
   QCM: 'One or more IMES per-overtone CSVs (filenames ending in n1, n3, ...), or a single CSV with frequency,Rs,Xs columns.',
   NR: 'Generic whitespace/comma Q,R[,dR] text file.',
 };
@@ -683,9 +701,9 @@ document.getElementById('btn-data-modal-load').addEventListener('click', async (
   }
   try {
     const data = await api('/api/data/upload', { method: 'POST', body: fd });
-    state.expDataMeta[dataModalTech] = data.meta;
-    state.techActive[dataModalTech] = true;
     if (data.tech_settings) state.techSettings = data.tech_settings;
+    applyNewData(dataModalTech, data.meta);
+    _activeTab = dataModalTech;      // show what was just loaded
     toast(`Loaded ${dataModalTech} data: ${data.meta.filename}`);
     hideModal('modal-data-upload');
     renderTechniqueList();
@@ -1098,7 +1116,7 @@ function renderMolecularPanel() {
 
 async function runPredictForActive() {
   const active = TECHNIQUES.filter(t => state.techActive[t]);
-  if (!active.length) { state.lastResults = {}; renderPlotGrid(); renderTechniqueList(); return; }
+  if (!active.length || !state.modelLoaded) { state.lastResults = {}; renderPlotGrid(); renderTechniqueList(); renderOverallChi2(); return; }
   try {
     const data = await api('/api/predict', { method: 'POST', body: { techniques: active } });
     state.lastResults = data.results;
@@ -1254,29 +1272,73 @@ function buildSETraces(res) {
   return { traces, layout };
 }
 
+// Measured data alone: no model loaded, or no curve could be calculated. null = nothing measured either.
+function measuredOnly(tech) {
+  const plot = state.expDataMeta[tech]?.plot;
+  return (tech === 'XRR' || tech === 'NR') && plot
+    ? { data: { Q: plot.Q, R: plot.R, in_fit: plot.Q.map(() => true) }, measuredOnly: true } : null;
+}
+
+// "Data" lines above the plot: which file and sample this is, and what the curve is worth.
+function renderDataHeader(tech, res, paneRoot, div) {
+  let box = paneRoot.querySelector('.data-header');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'data-header';
+    paneRoot.insertBefore(box, div);
+  }
+  const meta = state.expDataMeta[tech] || {};
+  const line = (text, cls) => {
+    const el = document.createElement('div');
+    if (cls) el.className = cls;
+    el.textContent = text;
+    box.appendChild(el);
+  };
+  box.innerHTML = '';
+  if ((tech === 'XRR' || tech === 'NR') && meta.filename) {
+    line(`Data: ${meta.filename}`, 'data-title');
+    const sample = meta.sample || (meta.sample_in_file && `${meta.sample_in_file} (name recorded in the file)`);
+    if (sample) line(`Sample: ${sample}`);
+    if (meta.stack) line(`Stack: ${meta.stack}`);
+    if (meta.wavelength_A) line(`\u03bb = ${meta.wavelength_A} \u00c5, as recorded. R = intensity / first point. Error bars: ${meta.R_err_source}.`);
+    if (meta.no_fit) line(meta.no_fit, 'data-note');
+    else if (res?.fit) {
+      line(res.fit.note, 'data-note');
+      res.fit.thickness.forEach(t => line(`Fitted ${t.label} thickness: ${t.value_A.toFixed(1)} \u00c5`, 'data-note'));
+      // 2 is a rule of thumb: the error bars behind chi-squared are themselves assumed
+      line(`Reduced \u03c7\u00b2 = ${res.chi2.toPrecision(3)}` + (res.chi2 > 2
+        ? ' \u2014 poor fit, do not use this thickness. Check the Q fit range and the algorithm.' : ''), res.chi2 > 2 ? 'data-note' : '');
+    } else if (res?.live) line('Fit running\u2026');
+    else if (res?.R) line('The curve is a model prediction, not a fit to this scan.');
+    else if (!res?.error) line('Measured data. No model loaded.');
+  }
+  box.hidden = !box.childElementCount;
+}
+
 function buildReflTraces(res, tech) {
   const color = TECH_COLORS[tech];
-  const R_model = logSafe(res.R);
-  const traces = [{
-    x: res.Q, y: R_model,
-    type: 'scatter', mode: 'lines',
-    name: 'model', line: { color, width: 2 },
-  }];
+  const traces = [];
   if (res.data) {
     const Q_d = res.data.Q, R_d = logSafe(res.data.R), inFit = res.data.in_fit;
     const xIn = Q_d.filter((_, i) => inFit && inFit[i]);
     const yIn = R_d.filter((_, i) => inFit && inFit[i]);
     const xOut = Q_d.filter((_, i) => !inFit || !inFit[i]);
     const yOut = R_d.filter((_, i) => !inFit || !inFit[i]);
-    if (xIn.length) traces.push({ x: xIn, y: yIn, type: 'scatter', mode: 'markers', name: 'data (fit)', marker: { color: '#cfd6dd', size: 4 } });
+    if (xIn.length) traces.push({ x: xIn, y: yIn, type: 'scatter', mode: 'markers', name: res.measuredOnly ? 'measured' : 'data (fit)', marker: { color: '#cfd6dd', size: 4 } });
     if (xOut.length) traces.push({ x: xOut, y: yOut, type: 'scatter', mode: 'markers', name: 'data (excl.)', marker: { color: '#5c6672', size: 3 } });
   }
+  // last, so that the curve is drawn over the points
+  if (res.R) traces.push({
+    x: res.Q, y: logSafe(res.R), type: 'scatter', mode: 'lines',
+    name: res.fit ? 'fit' : 'model', line: { color, width: 2 },
+  });
   const fr = res.fit_range;
   const shapes = [];
   const s = fitRangeShape(fr?.[0], fr?.[1], color);
   if (s) shapes.push(s);
   const layout = {
     ...PLOTLY_BASE_LAYOUT,
+    showlegend: true,
     xaxis: { ...PLOTLY_BASE_LAYOUT.xaxis, title: { text: 'Q (Å⁻¹)', font: { size: 12, color: '#9aa5b1' } } },
     yaxis: { ...PLOTLY_BASE_LAYOUT.yaxis, title: { text: 'log₁₀ R', font: { size: 12, color: '#9aa5b1' } } },
     shapes,
@@ -1488,7 +1550,7 @@ function renderPlotGrid() {
 }
 
 function drawPlotlyPane(tech) {
-  const res = state.lastResults[tech];
+  let res = state.lastResults[tech];
   const divId = PANE_ID(tech) + '-div';
   const div = document.getElementById(divId);
   if (!div) return;
@@ -1510,8 +1572,17 @@ function drawPlotlyPane(tech) {
     warnBanner.style.display = 'none';
   }
 
+  if (paneRoot) renderDataHeader(tech, res, paneRoot, div);
+  if (!res || res.error) {
+    const why = res?.error;
+    res = measuredOnly(tech);
+    if (res && why && why !== state.expDataMeta[tech].no_fit) toast(why, 'error');      // a no_fit reason is in the header
+    if (res && !div._plotlyInitialized) div.innerHTML = '';
+    else if (!res) res = why ? { error: why } : null;
+  }
   if (!res || res.error) {
     Plotly.purge(div);
+    div._plotlyInitialized = false;
     div.innerHTML = res?.error
       ? `<p class="hint" style="color:var(--danger);padding:20px">${escapeHtml(res.error)}</p>`
       : `<p class="hint" style="color:var(--text-faint);padding:20px">No prediction yet &mdash; enable this technique and a model will render here.</p>`;
@@ -1540,6 +1611,7 @@ function drawPlotlyPane(tech) {
     Plotly.newPlot(div, result.traces, result.layout, PLOTLY_CONFIG);
     div._plotlyInitialized = true;
   }
+  Plotly.Plots.resize(div);      // the header above may have gained or lost lines
 }
 
 // Refresh all visible panes after a predict result arrives
@@ -1559,7 +1631,8 @@ let _fullscreenTech = null;
 const _fullscreenConfig = { ...PLOTLY_CONFIG, modeBarButtonsToRemove: ['select2d', 'lasso2d'] };
 
 function enterFullscreen(tech) {
-  const res = state.lastResults[tech];
+  const last = state.lastResults[tech];
+  const res = last && !last.error ? last : measuredOnly(tech);
   _fullscreenTech = tech;
   const overlay = document.getElementById('fullscreen-overlay');
   const fsDiv   = document.getElementById('fullscreen-plot');
@@ -1712,6 +1785,7 @@ async function pollFitStatus() {
       state.fitLogLen = data.log_len;
     }
     if (data.params) state.params = data.params;
+    if (data.stack) state.stack = data.stack;
     if (!data.running && state.fitPolling) {
       clearInterval(state.fitPolling);
       state.fitPolling = null;
@@ -1782,8 +1856,7 @@ async function fetchSample() {
     Object.keys(rows).forEach(t => setRowStatus(rows, t, loadedTechs.includes(t) ? 'loaded' : 'failed'));
 
     Object.entries(data.loaded || {}).forEach(([tech, meta]) => {
-      state.expDataMeta[tech] = meta;
-      state.techActive[tech] = true;
+      applyNewData(tech, meta);
     });
     if (data.tech_settings) state.techSettings = data.tech_settings;
 

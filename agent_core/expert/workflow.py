@@ -8,7 +8,7 @@ import re
 import sqlite3
 
 from .. import config
-from . import checks, se
+from . import checks, equations, se
 from .corpus import STOP, Corpus, embed_input, norm, terms
 from .ollama import Ollama, OllamaError
 
@@ -40,8 +40,11 @@ _TECHNIQUES = {
     "SPR": r"\bSPR\b|(?i:surface plasmon)"}
 # shortcut: a short list of names to recognize when nothing is indexed for them; other instruments are
 # caught by the code pattern below, extend this list when one is missed
-_INSTRUMENTS = ("M-2000", "RC2", "alpha-SE", "theta-SE", "V-VASE", "iSE", "UVISEL", "QSense", "SmartLab")
-_PACKAGES = ("refnx", "refellips", "refl1d", "periodictable", "CompleteEASE", "WVASE", "ModalFit")
+_INSTRUMENTS = ("M-2000", "RC2", "alpha-SE", "theta-SE", "V-VASE", "iSE", "UVISEL", "QSense", "openQCM", "QCM200",
+                "NanoVNA-H4", "NanoVNA", "SARK-110", "SmartLab", "MiniFlex", "Empyrean", "D8 Discover", "BL-4A", "BL-4B", "REF_L", "REF_M", "MAGREF",
+                "PLATYPUS", "SPATZ", "CANDOR", "MAGIK")
+_PACKAGES = ("refnx", "refellips", "refl1d", "periodictable", "CompleteEASE", "WVASE", "ModalFit", "GenX", "Motofit", "Mantid",
+             "reductus", "GlobalFit", "QTools", "Dfind", "pyQCM")
 _CODE = re.compile(r"\b[A-Z][A-Za-z]*-\d{3,}[A-Za-z]*\b")
 _CALC = re.compile(r"\b(?:calculat\w*|comput\w*|convert\w*|how much|what mass)\b", re.I)
 _MASS = re.compile(r"\bmass|\bareal|\bthick|sauerbrey|\badsor|\bdeposit|[nµμ]g\b", re.I)
@@ -51,7 +54,7 @@ _FIT = re.compile(r"\bfit(?:s|ted|ting)?\b|chi-?\s?squared?|χ|\bresiduals?\b|\b
 _Q = re.compile(r"\bQz?\b|momentum transfer", re.I)
 # a question about this lab's own instrument or setup; only a source whose title names the lab can answer it
 _SITE = re.compile(r"\b(?:CNMS|ORNL|Oak Ridge)\b|\b(?:our|this) lab(?:'s|oratory)?\b|\b(?:our|installed) (?:[\w-]+ )?"
-                   r"(?:ellipsometer|instrument|tool|system|setup|machine)\b", re.I)
+                   r"(?:ellipsometer|reflectometer|diffractometer|beamline|(?:nano)?vna|instrument|tool|system|setup|machine)\b", re.I)
 _OWN_TITLE = re.compile(r"\b(?:CNMS|ORNL|Oak Ridge)\b", re.I)
 
 
@@ -341,7 +344,10 @@ def _deterministic(question, scope, inputs, given, docs):
     calc, q_asked = bool(_CALC.search(question)), bool(_Q.search(question))
     typed = {k for k in checks.INPUT_KEYS if k in given or re.search(rf"\b{k}\s*=", question)}
     angle, wavelength = "angle_deg" in inputs, "wavelength_angstrom" in inputs
-    if {"angle_deg", "convention", "wavelength_angstrom"} & typed or (
+    ras = "scan_axis" in typed or (re.search(r"\.rasx?\b", question, re.I) and re.search(r"theta|θ|\baxis|wavelength|\bQ\b|modalfit|\bload", question, re.I))
+    if ras:
+        gates.append(checks.xrr_ras(inputs))
+    if {"angle_deg", "convention", "wavelength_angstrom"} & (typed - {"wavelength_angstrom"} if ras else typed) or (
             not tech - {"XRR", "NR"} and (q_asked and (angle or (wavelength and tech)) or (angle and wavelength and calc
                                           and inputs["angle_deg"] != "ambiguous"))):
         gates.append(checks.specular_q(inputs))
@@ -368,6 +374,8 @@ def _deterministic(question, scope, inputs, given, docs):
         out.append(checks.fit_interpretation())
     if calc and not out:
         out.append(checks.uncovered_calculation())
+    for f in out:
+        f["review"] = equations.review_note(f["check"])
     return out, gates
 
 

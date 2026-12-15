@@ -315,7 +315,7 @@ like:
      file; for in-situ `.iSE` choose the time point, default = last
      spectrum; the CompleteEASE-format `.dat` it was converted to can be
      downloaded from the SE card)
-   - XRR: Rigaku `.ras`, or generic whitespace/comma `Q R [dR]` text
+   - XRR: Rigaku `.ras` or `.rasx` (one 2θ/ω scan; axis, units and wavelength must be recorded in the file), or generic whitespace/comma `Q R [dR]` text
    - QCM: IMES per-overtone CSVs (filenames ending `n1`, `n3`, …), or a
      single `frequency,Rs,Xs` CSV
    - NR: generic whitespace/comma `Q R [dR]` text

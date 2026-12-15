@@ -16,6 +16,7 @@ from decimal import Decimal
 ORDER = ["pass", "warn", "insufficient_evidence", "fail"]
 INPUT_KEYS = {
     "angle_deg", "convention", "wavelength_angstrom", "claimed_q",                       # specular Q
+    "scan_axis",                                                                         # Rigaku .ras export
     "loader", "columns", "q_unit", "dr", "dq",                                           # reflectivity file
     "delta_f_hz", "delta_f_kind", "overtone", "baseline", "medium", "film", "dissipation", "calibration",  # QCM
     "r_p", "r_s", "rho_convention",                                                      # ellipsometry, see se.py
@@ -72,7 +73,7 @@ def extract(q):
     q, out = clean(q), {}
     for k, quoted, bare in re.findall(r'\b(' + "|".join(INPUT_KEYS) + r')\s*=\s*(?:"([^"]*)"|([^\s;]+))', q):
         out[k] = quoted or bare.rstrip(".?,")
-    cols = re.search(r"\bcolumns\s*=\s*(\w+(?:\s*,\s*\w+)*)", q)
+    cols = re.search(r"\bcolumns\s*=\s*([\w/]+(?:\(%\))?(?:\s*,\s*[\w/]+(?:\(%\))?)*)", q)
     if cols:
         out["columns"] = cols[1]
 
@@ -159,12 +160,13 @@ def specular_q(inputs):
 
 # ── reflectivity file layout ─────────────────────────────────────────────────
 _ROLES = {"q": "Q", "qz": "Q", "r": "R", "refl": "R", "reflectivity": "R",
-          "dr": "dR", "rerr": "dR", "sigmar": "dR", "dq": "dQ", "dqz": "dQ", "qerr": "dQ", "sigmaq": "dQ"}
+          "dr": "dR", "rerr": "dR", "sigmar": "dR", "dq": "dQ", "dqz": "dQ", "qerr": "dQ", "sigmaq": "dQ",
+          "dqq": "dQ/Q", "drr": "dR/R"}
 _PER_A = {"1/angstrom", "1/å", "1/a", "å^-1", "a^-1", "å⁻¹", "angstrom^-1"}
 _PER_NM = {"1/nm", "nm^-1", "nm⁻¹"}
 _LOADER_FACTS = {
-    "modalfit": ("ModalFit load_nr_generic reads columns by position: Q, R, then dR, then dQ. It fails on a "
-                 "header line that does not start with #, does not convert units, and treats dQ as FWHM unless the setting 'dQ column is 1σ (ORSO)' is on.",
+    "modalfit": ("ModalFit load_nr_generic, and load_xrr_generic for XRR text files, read columns by position: Q, R, then dR, then dQ. They fail on a "
+                 "header line that does not start with #, do not convert units, and ModalFit treats dQ as FWHM unless the setting 'dQ column is 1σ (ORSO)' is on.",
                  "modalfit_chat/loaders.py load_nr_generic; modalfit_chat/physics.py refl_dq"),
     "refnx": (f"refnx {VERIFIED_REFNX} ReflectDataset reads plain text columns by position: Q, R, dR, dQ. It does not "
               "convert units, and its models use dQ as FWHM.",
@@ -197,6 +199,8 @@ def nr_data(inputs, version=None):
         roles = [_ROLES.get(re.sub(r"[\W_]", "", str(c).lower())) for c in cols]
         if None in roles:
             missing.append(f"the meaning of column {str(cols[roles.index(None)]).strip()!r} (use Q, R, dR, dQ)")
+        elif {"dQ/Q", "dR/R"} & set(roles):
+            bad.append("a relative column (dQ/Q or dR/R) was declared, but the loader reads absolute dQ and dR; nothing was converted")
         elif roles != ["Q", "R", "dR", "dQ"][:len(roles)] or len(roles) < 2:
             bad.append(f"declared order {', '.join(roles)} does not match the order the loader reads: Q, R, dR, dQ")
 
@@ -234,7 +238,38 @@ def nr_data(inputs, version=None):
         [facts[1]] if facts else [], {}, facts and "Declared layout fits the loader. " + facts[0])
 
 
+# ── Rigaku .ras export ───────────────────────────────────────────────────────
+_RAS_FACT = ("ModalFit's .ras and .rasx loaders accept only a coupled 2theta/omega scan in degrees, halve it, and read the K-alpha1 wavelength "
+             "from the file. They refuse a file where any of these is not recorded, or where the attenuator column is not 1. R is divided "
+             "by the first intensity, and R_err is estimated as sqrt(counts) because the file has no uncertainty.")
+
+
+def xrr_ras(inputs):
+    missing, bad = [], []
+    axis = re.sub(r"[\s_-]", "", str(inputs.get("scan_axis") or "").lower().replace("θ", "theta"))
+    if axis in ("theta", "omega"):
+        bad.append(f"the scan axis is {inputs['scan_axis']}, which is not a coupled 2theta/omega scan, so it is not specular reflectivity")
+    elif not re.fullmatch(r"(2|two)theta/?(omega|theta)", axis):
+        missing.append("a coupled scan axis as the file names it (scan_axis=2theta/omega); 2theta alone can also mean that only the detector moved")
+    wl = _number(inputs.get("wavelength_angstrom")) if _given(inputs, "wavelength_angstrom") else None
+    if not _given(inputs, "wavelength_angstrom"):
+        missing.append("the wavelength recorded in the file, in angstroms (wavelength_angstrom=...)")
+    elif wl is None or wl <= 0:
+        bad.append(f"wavelength {inputs['wavelength_angstrom']!r} must be a positive finite number of angstroms")
+    return _finding(
+        "xrr_ras_export", "fail" if bad else "insufficient_evidence" if missing else "pass",
+        bad + ["Missing " + m + "." for m in missing] or ["The declared axis and wavelength are what the loader needs."],
+        "The declared scan axis and wavelength against what ModalFit's Rigaku loaders accept.",
+        "What the file really contains, the alignment, or anything about a fit.",
+        ["modalfit_chat/loaders.py load_xrr_rigaku, load_xrr_rasx"], {}, "The declared axis fits the loader. " + _RAS_FACT)
+
+
 # ── QCM ──────────────────────────────────────────────────────────────────────
+SWEEP_FACT = ("Sweeps saved by this project store a raw shift, f0 minus the first sweep in the folder; they do not store the overtone, "
+              "and 0.0 there can mean that no baseline existed.")
+_SENSITIVITY = re.compile(r"\d(?:\.\d+)?\s*(?:ng|[µμu]g|mg|kg|g)\s*[/·*(]?\s*\(?\s*(?:c?m)\s*(?:\^?-?2|²|⁻²)\W*(?:/|per|·|\s)?\s*\(?Hz", re.I)
+
+
 def qcm_sauerbrey(inputs):
     need = {
         "delta_f_hz": "the frequency shift in Hz",
@@ -244,7 +279,8 @@ def qcm_sauerbrey(inputs):
         "medium": "the medium (medium=air, vacuum or liquid)",
         "film": "whether the film is rigid or viscoelastic (film=rigid)",
         "dissipation": "the dissipation or multi-overtone evidence for that (dissipation=\"...\")",
-        "calibration": "the crystal and its mass sensitivity, with source (calibration=\"...\")",
+        "calibration": "the crystal's mass sensitivity with its unit and where it comes from "
+                       "(calibration=\"<number> ng/cm2/Hz, <sensor data sheet>\")",
     }
     missing = [text for k, text in need.items() if not _given(inputs, k)]
     bad, warn, values = [], [], {}
@@ -258,6 +294,10 @@ def qcm_sauerbrey(inputs):
         missing.append(need["delta_f_kind"])
     if _given(inputs, "medium") and medium not in ("air", "vacuum", "gas", "liquid"):
         missing.append(need["medium"])
+    coefficient = _SENSITIVITY.search(str(inputs.get("calibration") or ""))
+    if _given(inputs, "calibration") and not (coefficient and re.search(
+            r"[^\W\d_]{4,}", re.sub(r"[\d.]*" + _SENSITIVITY.pattern + r"\S*", " ", str(inputs["calibration"]), flags=re.I))):
+        missing.append(need["calibration"])
     if film in ("viscoelastic", "soft"):
         bad.append("the film is declared viscoelastic, so the rigid-film Sauerbrey relation does not apply")
     elif _given(inputs, "film") and film != "rigid":
@@ -270,7 +310,7 @@ def qcm_sauerbrey(inputs):
                             "for a Sauerbrey estimate are all present. Use the sensitivity from your own calibration source.")
     return _finding(
         "qcm_sauerbrey_conditions", "fail" if bad else "insufficient_evidence" if missing else "warn" if warn else "pass",
-        bad + ["Missing " + m + "." for m in missing] + warn or ["All required conditions were stated."],
+        bad + ["Missing " + m + "." for m in missing] + warn + ([SWEEP_FACT] if missing else []) or ["All required conditions were stated."],
         "That every condition needed before a Sauerbrey conversion was stated, and the raw or normalized convention.",
         "That the stated conditions are true, that the film is rigid, or any mass. No coefficient or dissipation limit is assumed.",
         ["Built-in rule: agent_core/expert/checks.py qcm_sauerbrey"], values, statement)

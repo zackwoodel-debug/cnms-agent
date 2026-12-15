@@ -1,0 +1,7 @@
+{
+  "f15714fdb14e2d17aacc2d7455f043754ce888fafa1d2e59c7e76315b2c50d46": {
+    "sample": "Spin-cast polystyrene on a Quartz Pro QCM5140CrAu120-050-Q sensor",
+    "stack": "air / polystyrene / Au / Cr / quartz",
+    "no_fit": "Measured data only. The Au and Cr thicknesses are unspecified and no XRR scan was taken before coating, so no polystyrene thickness or QCM mass is reported."
+  }
+}
