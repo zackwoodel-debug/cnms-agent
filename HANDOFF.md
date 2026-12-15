@@ -7,7 +7,7 @@ must be present, and must open the cited page before acting on an answer.
 |---|---|
 | Supervised SE demo on the development Mac | Ready, with the script below |
 | CPU-only use on another computer | **Not verified.** Run the trial below |
-| XRR import, Q and the wafer fit from two real Rigaku scans | Works through the server; browser check of these files **pending** (section 6) |
+| XRR import, Q and the wafer fit from two real Rigaku scans | Works, also seen in the browser; the thickness is not validated (section 6) |
 | XRR, NR and QCM literature answers | **Fixture only**, except the data sheet of the QCM sensor (section 6) |
 | The CNMS instrument (model, CompleteEASE version, lab procedure) | **Not verified.** Nothing indexed describes it |
 
@@ -238,7 +238,7 @@ python tests/accept_xrr.py /path/to/sensor.ras
 | Materials | PASS: database 0.22.0, SiO2 (id 38, 2.200 g/cm3) and Si (id 122, 2.313 g/cm3) | Not run |
 | Prediction and fit | Fitted estimate: oxide 600.6 Å | BLOCKED: Au and Cr thicknesses unspecified, no scan from before coating |
 | Data view, through the page's server routes | PASS: file, data, fit, label | PASS: file, data, stack; wafer model and fit cleared |
-| Data view, seen in a browser | **PENDING**: not yet run with this file | **PENDING**: not yet run with this file |
+| Data view, seen in a browser | PASS, 2026-12-15: data, fit, 600.6 Å, label | PASS, 2026-12-15: data, sample, stack; wafer model and fit cleared |
 | Expert Q check | PASS. Without theta/2theta it gives no Q | PASS. Same |
 | Expert literature answer | BLOCKED: no XRR document indexed | BLOCKED: same |
 
@@ -255,19 +255,18 @@ About the 600.6 Å:
 - The database's Si density is below the usual 2.329 g/cm3. Ask the database owner.
 - ModalFit computes Q at import. Changing the wavelength setting later does not recalculate Q.
 
-**Browser check: still open.** On 2026-12-15 the browser tool refused the wafer file three times, twice from Downloads and once from
-`~/xrr-browser-check`, because its session had no access to those folders. So nobody has seen either real scan in the page yet. A synthetic
-450 Å scan did work there. To close the check by hand:
+**Browser check: done on 2026-12-15 by Claude Code**, in Chrome on the development Mac, with the two real files and the walkthrough steps above.
+Seen on the page:
 
-1. `conda activate cnms-agent && cd ~/cnms-agent/modalfit_chat && MODALFIT_PORT=5050 python server.py`, then open http://localhost:5050
-   in a new private window.
-2. Do steps 1 to 3 of the real XRR scans in the walkthrough above, with the files in `~/xrr-browser-check`.
-3. Tick what you see, then change **PENDING** in the table above to PASS or FAIL, with the date and your name:
-   - [ ] Wafer, before the fit: "Data: Woollam_600A_SiO2.rasx", 551 points next to XRR on the left, dots against Q (Å⁻¹)
-   - [ ] Wafer, after the fit: an orange line labelled "fit" over the dots, "Preliminary XRR fit — not independently validated.",
-         "Fitted SiO2 thickness" near 600.6 Å, reduced χ² near 1.03, no "poor fit"
-   - [ ] Sensor: "Data: 260608_PS-QCM_1.ras", 1001 points, the polystyrene sample line, stack air / polystyrene / Au / Cr / quartz
-   - [ ] Sensor: the orange line, 600.6 Å and χ² are gone; Stack and Parameters say "No model loaded"; no polystyrene thickness or mass
+- Wafer, before the fit: "Data: Woollam_600A_SiO2.rasx", 551 points, measured dots against Q (Å⁻¹).
+- Wafer, after the fit: an orange "fit" line over the dots, "Preliminary XRR fit — not independently validated.",
+  "Fitted SiO2 thickness: 600.6 Å", reduced χ² 1.03. Outside the fitted range (Q 0.045 to 0.3) the line does not follow the data.
+- Sensor, loaded over the wafer: "Data: 260608_PS-QCM_1.ras", 1001 points, the polystyrene sample line, the stack
+  air / polystyrene / Au / Cr / quartz, and why no thickness or mass is given. The wafer's model, fit line, thickness and χ² were gone.
+- **Run fit** on the sensor gave "No model loaded." After a page reload the sensor scan was still there and the wafer fit was not.
+- The browser console showed no errors.
+
+This shows that the page works. It does not validate the 600.6 Å.
 
 The two scans come from two different SmartLab XE instruments: a sealed tube (wafer) and a rotating anode (sensor).
 
