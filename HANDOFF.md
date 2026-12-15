@@ -255,7 +255,10 @@ About the 600.6 Å:
 - The database's Si density is below the usual 2.329 g/cm3. Ask the database owner.
 - ModalFit computes Q at import. Changing the wavelength setting later does not recalculate Q.
 
-The browser check used a synthetic 450 Å scan, because the browser tool was not allowed to read the Downloads folder.
+The browser check used a synthetic 450 Å scan. On 2026-12-15 the browser tool refused the two real files twice, because it is not allowed
+to read the Downloads folder. Until someone loads them in the page, their browser check is open.
+
+The two scans come from two different SmartLab XE instruments: a sealed tube (wafer) and a rotating anode (sensor).
 
 The sensor is spin-cast polystyrene on a Quartz Pro QCM5140CrAu120-050-Q: air / polystyrene / Au / Cr / quartz. The scan's critical
 edge near 2theta = 1.07° agrees with a gold surface layer (1.11°). ModalFit recognises this scan by its content
@@ -279,6 +282,8 @@ edge near 2theta = 1.07° agrees with a gold surface layer (1.11°). ModalFit re
 - Not run. Use section 4.
 
 ### What to ask for
+
+The full lists are in `docs/source_checklist.md` (one page for Aiden) and `docs/source_inventory.md`.
 
 | Who | What |
 |---|---|
