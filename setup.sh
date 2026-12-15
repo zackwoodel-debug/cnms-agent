@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 
 ENV=cnms-agent
 MODEL="${CNMS_MODEL:-qwen2.5:3b}"
+EMBED="nomic-embed-text"      # Expert mode search; keep in step with expert.embed_model in config.yaml
 
 command -v conda >/dev/null || { echo "conda not found - install Miniconda first: https://docs.conda.io/en/latest/miniconda.html"; exit 1; }
 eval "$(conda shell.bash hook)"
@@ -29,9 +30,12 @@ if command -v ollama >/dev/null; then
     fi
     echo "== pulling $MODEL"
     ollama pull "$MODEL"
+    echo "== pulling $EMBED"
+    ollama pull "$EMBED"
 else
-    echo "!! ollama not installed - get it from https://ollama.com/download, then: ollama pull $MODEL"
+    echo "!! ollama not installed - get it from https://ollama.com/download, then: ollama pull $MODEL && ollama pull $EMBED"
 fi
+command -v pdftotext >/dev/null || echo "!! pdftotext not found - Expert mode needs it to read PDFs (macOS: brew install poppler, Debian/Ubuntu: sudo apt install poppler-utils)"
 
 echo
 echo "Done. Next:"

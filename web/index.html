@@ -94,6 +94,7 @@
           <textarea id="prompt" rows="3" placeholder="Ask Quark about the NanoVNA, calibration, QCM sweeps, materials, or slab models…"></textarea>
           <div class="composer-foot">
             <div class="runtime-chip"><span class="dot-status" id="chip-dot"></span><span id="runtime">Ollama · localhost:11434</span></div>
+            <label class="expert-toggle"><input id="expert-mode" type="checkbox"> Expert mode: cited answers, no instrument control</label>
             <button class="btn btn-primary" id="send" type="submit" aria-label="Send"><svg class="i"><use href="#i-enter"/></svg></button>
           </div>
         </form>
@@ -138,6 +139,7 @@
   </form>
 </dialog>
 
+<script src="/api/expert/view.js"></script>
 <script src="/static/quark.js"></script>
 </body>
 </html>

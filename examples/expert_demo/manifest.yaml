@@ -1,0 +1,51 @@
+# DEMO corpus: short texts written for testing cnms-agent. Not lab, textbook or
+# manufacturer guidance. "DEMO-100" and "DemoFit" do not exist.
+sources:
+  - id: demo-xrr-nr
+    file: literature/demo_xrr_nr.md
+    title: "DEMO notes: XRR and NR basics"
+    source_type: demo_note
+    collection: literature
+    technique: [XRR, NR]
+    revision: "demo-1"
+  - id: demo-qcm
+    file: literature/demo_qcm.txt
+    title: "DEMO notes: QCM frequency shifts"
+    source_type: demo_note
+    collection: literature
+    technique: QCM
+    revision: "demo-1"
+  - id: demo-100-sop
+    file: literature/demo_100_procedure.md
+    title: "DEMO procedure for the fictional DEMO-100 ellipsometer"
+    source_type: demo_procedure
+    collection: literature
+    technique: SE
+    revision: "A"
+    manufacturer: Fictional Instruments
+    instrument_model: DEMO-100
+  - id: demo-equations
+    file: physics_software/demo_equations.md
+    title: "DEMO checker reference: equations and conventions"
+    source_type: demo_reference
+    collection: physics_software
+    technique: [XRR, NR, QCM]
+    revision: "demo-1"
+  - id: demofit-1.0
+    file: physics_software/demofit_1.0.html
+    title: "DEMO docs: fictional DemoFit 1.0"
+    source_type: package_docs
+    collection: physics_software
+    technique: general
+    revision: "demo-1"
+    software_package: DemoFit
+    software_version: "1.0"
+  - id: demofit-2.0
+    file: physics_software/demofit_2.0.html
+    title: "DEMO docs: fictional DemoFit 2.0"
+    source_type: package_docs
+    collection: physics_software
+    technique: general
+    revision: "demo-1"
+    software_package: DemoFit
+    software_version: "2.0"

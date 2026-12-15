@@ -1,0 +1,18 @@
+DEMO notes: QCM frequency shifts
+================================
+
+DEMO TEXT written for testing this software. Not a reference.
+
+Raw and normalized shifts
+-------------------------
+
+A QCM can be read at several odd overtones n. The raw frequency shift is the shift
+measured at that overtone. The overtone-normalized shift is the raw shift divided
+by n. A table of shifts must say which of the two it contains.
+
+When the Sauerbrey relation applies
+-----------------------------------
+
+The Sauerbrey relation treats the added film as thin, rigid, uniform and firmly
+attached to the crystal. Soft or liquid-loaded films can dissipate energy, and the
+relation can then misstate the film mass.

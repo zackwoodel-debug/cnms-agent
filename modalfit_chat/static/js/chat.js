@@ -102,12 +102,36 @@
     }
   }
 
+  // Expert mode: each question stands alone and never joins the operational chat history.
+  // A ticked box never falls back to the operational chat, even if view.js did not load.
+  // The box is missing when a site-specific index.html predates it: operational chat only.
+  const expertBox = document.getElementById("expert-mode");
+  const expertOn = () => Boolean(expertBox && expertBox.checked);
+
+  async function askExpert(text) {
+    bubble("user", text);
+    const out = bubble("assistant", "…");
+    send.disabled = true;
+    try {
+      if (!window.Expert) throw new Error("not available on this server.");
+      const result = await window.Expert.ask(text, { onStage: (m) => { out.textContent = m; } });
+      const view = window.Expert.render(result);
+      out.replaceWith(view);
+      view.scrollIntoView({ block: "start" });      // long results: show the answer, not the end
+    } catch (e) {
+      out.textContent = "Expert mode: " + e.message;
+      out.classList.add("chat-error");
+    } finally {
+      send.disabled = false;
+    }
+  }
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text || send.disabled) return;
     input.value = "";
-    ask(text);
+    (expertOn() ? askExpert : ask)(text);
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -116,5 +140,5 @@
     }
   });
   drawer.querySelectorAll("[data-prompt]").forEach((b) =>
-    b.addEventListener("click", () => { if (!send.disabled) ask(b.dataset.prompt); }));
+    b.addEventListener("click", () => { if (!send.disabled) (expertOn() ? askExpert : ask)(b.dataset.prompt); }));
 })();

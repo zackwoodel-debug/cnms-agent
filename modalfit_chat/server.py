@@ -1447,18 +1447,18 @@ def datafed_qr_decode():
 _agent_error = None
 
 
-def _agent_module():
+def _agent_module(name="agent_core.web"):
     """agent_core sits beside server.py when deployed, one level up locally.
     Imported on first use so ModalFit runs without it."""
     global _agent_error
     try:
+        import importlib
         import sys
         for d in (BASE_DIR, BASE_DIR.parent):
             if (d / "agent_core").is_dir() and str(d) not in sys.path:
                 sys.path.append(str(d))
                 break
-        from agent_core import web as W
-        return W
+        return importlib.import_module(name)
     except Exception as exc:                 # missing openai/pyserial/multimules
         _agent_error = f"{type(exc).__name__}: {exc}"
         return None
@@ -1471,12 +1471,39 @@ def chat():
     W = _agent_module()
     if W is None:
         return jsonify({"error": f"AI assistant unavailable: {_agent_error}"}), 503
+    why = _agent_module("agent_core.guard").refuse(request)       # the assistant can reach the instruments
+    if why:
+        return jsonify({"error": why}), 403
     try:
-        history, model = W.parse_chat(request.get_json(force=True, silent=True) or {})
+        history, model = W.parse_chat(request.get_json(silent=True) or {})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return Response(W.ndjson_events(history, model), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route("/api/expert", methods=["POST"])
+def expert():
+    """Cited answers from indexed documents; no tools. NDJSON: {"type": "stage"|"expert"|"error", ...}.
+    Body: {"question": str, "model"?: str, "request"?: {...}, "inputs"?: {...}}"""
+    W = _agent_module("agent_core.expert.web")
+    if W is None:
+        return jsonify({"error": f"Expert mode unavailable: {_agent_error}"}), 503
+    why = _agent_module("agent_core.guard").refuse(request)
+    if why:
+        return jsonify({"error": why}), 403
+    try:
+        args = W.parse(request.get_json(silent=True))     # JSON content type only: no cross-site form posts
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return Response(W.events(args), mimetype="application/x-ndjson",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route("/api/expert/view.js")
+def expert_view():
+    W = _agent_module("agent_core.expert.web")
+    return send_file(W.VIEW_JS) if W else ("", 503)
 
 
 def _open_browser(url, delay=1.0):

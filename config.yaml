@@ -1,5 +1,5 @@
 # cnms-agent settings. Environment variables of the same meaning win
-# (NANOVNA_PORT, NANOVNA_CAL, MODALFIT_MATERIALS_DB, MULES_DATA_ROOT).
+# (NANOVNA_PORT, NANOVNA_CAL, MODALFIT_MATERIALS_DB, MULES_DATA_ROOT, CNMS_EXPERT_INDEX).
 
 llm:
   base_url: http://localhost:11434/v1   # Ollama, OpenAI-compatible API
@@ -11,6 +11,10 @@ llm:
   tool_result_chars: 2500  # tool output is truncated to this before the LLM sees it
   max_tokens: 700          # per completion; stops runaway generations on CPU
 
+expert:                    # Expert mode: cited answers from your own documents
+  embed_model: nomic-embed-text   # local Ollama embedding model; re-run the index command after changing it
+  min_similarity: 0.6      # cosine floor for a meaning-only match; a starting value, not tuned on real papers
+
 hardware:
   mode: auto               # auto | local | tunnel
   tunnel_vna_url: socket://127.0.0.1:4456     # filexfer.py --serve-serial via ssh -R
@@ -18,7 +22,9 @@ hardware:
 
 paths:
   # blank = defaults: ./multimules/Calibrations/nanovna_sol_cal.npz,
-  # ./database/materials-db-v0.22.0.sqlite, $MULES_DATA_ROOT or ~/multimules/data or ./data
+  # ./database/materials-db-v0.22.0.sqlite, $MULES_DATA_ROOT or ~/multimules/data or ./data,
+  # ./expert_data/index.sqlite
   calibration: ""
   materials_db: ""
   data_dir: ""
+  expert_index: ""

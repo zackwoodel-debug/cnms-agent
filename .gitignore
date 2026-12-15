@@ -23,3 +23,6 @@ venv/
 *.key
 modalfit.conf
 multimules.conf
+
+# Expert mode: your documents and the generated full-text index stay on this machine
+/expert_data/

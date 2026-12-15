@@ -39,4 +39,6 @@ if [ ${#DRY[@]} -eq 0 ]; then
     echo "Done. On the server the agent also needs:  pip install openai pyyaml pyserial"
     echo "  (in ModalFit's env), MultiMULES at ~/multimules/app/releases/current, and"
     echo "  ollama serve + ollama pull qwen2.5:3b"
+    echo "  Expert mode: ollama pull nomic-embed-text, poppler-utils, and CNMS_EXPERT_INDEX set"
+    echo "  to a path outside the release folder (see README, Expert mode)"
 fi

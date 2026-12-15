@@ -8,6 +8,8 @@ from . import agent
 def parse_chat(body: dict):
     """Validate a {"messages": [...], "model"?} body -> (history, model).
     Raises ValueError with a message fit for a 400 reply."""
+    if (body or {}).get("mode", "chat") != "chat":          # an Expert question must never reach the tools
+        raise ValueError("this route is the operational chat; it does not answer Expert requests")
     raw = (body or {}).get("messages")
     if not isinstance(raw, list) or not raw:
         raise ValueError("messages must be a non-empty list")

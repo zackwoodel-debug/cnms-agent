@@ -205,11 +205,13 @@
     <button class="btn btn-ghost btn-mini" data-prompt="Build a slab model of 50 nm Gold on quartz_at_cut and explain the fit parameters">50 nm Au on quartz</button>
   </div>
   <div id="chat-log" aria-live="polite"></div>
+  <label class="expert-toggle"><input id="expert-mode" type="checkbox"> Expert mode: cited answers, no instrument control</label>
   <form id="chat-form">
     <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Ask about materials, models, sweeps…"></textarea>
     <button class="btn btn-accent" id="chat-send" type="submit">Send</button>
   </form>
 </aside>
+<script src="/api/expert/view.js"></script>
 <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
 
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>

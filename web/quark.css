@@ -238,3 +238,20 @@ dialog .card-actions { justify-content: flex-end; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* ── Expert mode (markup from agent_core/expert/view.js) ────────────────── */
+.expert-toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+.expert { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.expert p { margin: 0 0 4px; }
+.expert h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 700; }
+.expert-state { font-weight: 700; }
+.expert-statement { margin-bottom: 8px; }
+.expert-small, .expert-source span { font-size: 11px; color: var(--muted-foreground); }
+.expert-warning, .expert-state.blocked { color: var(--destructive); }
+.expert-claim { font-style: italic; }
+.expert-finding { padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.expert-finding.fail, .expert-finding.insufficient_evidence { border-color: var(--destructive); }
+.expert-source { margin-bottom: 6px; }
+.expert-source summary { cursor: pointer; }
+.expert-source blockquote { margin: 6px 0 0; padding: 8px 10px; white-space: pre-wrap; border: 1px solid var(--border);
+                            border-radius: var(--radius); }

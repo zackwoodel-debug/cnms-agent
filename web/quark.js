@@ -127,9 +127,16 @@
   }
 
   function renderItem(item) {
-    if (item.role === "user") return el("div", { class: "msg-user" }, item.text);
+    if (item.role === "user" || item.role === "expert-user") return el("div", { class: "msg-user" }, item.text);
+    if (item.role === "expert") return (item.node = renderExpert(item));
     if (item.role === "assistant") return (item.node = renderAssistant(item));
     return (item.node = renderCard(item));
+  }
+
+  function renderExpert(item) {
+    if (item.result) return window.Expert.render(item.result);
+    return el("div", { class: "msg-assistant" + (item.error ? "" : " pending") },
+      item.error ? el("p", { class: "msg-error" }, item.error) : item.stage);
   }
 
   const STARTERS = [
@@ -259,13 +266,47 @@
     }
   }
 
+  // Expert mode: each question stands alone and never joins the operational chat history
+  const expertBox = $("#expert-mode"), chatPlaceholder = prompt.placeholder;
+  expertBox.addEventListener("change", () => {
+    prompt.placeholder = expertBox.checked
+      ? "Ask about a technique, instrument or package. Name the model and version, and give units…" : chatPlaceholder;
+  });
+
+  async function askExpert(text) {
+    const t = cur(), item = { role: "expert", stage: "Starting…", result: null, error: null };
+    t.items.push({ role: "expert-user", text }, item);
+    if (t.title === "New lab thread") t.title = text.slice(0, 38);
+    render();
+    const update = () => {
+      const old = item.node;
+      old.replaceWith(renderItem(item));
+      toBottom();
+    };
+    state.ctrl = new AbortController();
+    setBusy(true);
+    try {
+      if (!window.Expert) throw new Error("Expert mode is not available on this server.");
+      item.result = await window.Expert.ask(text, { model: $("#model").value || undefined, signal: state.ctrl.signal,
+        onStage: (m) => { item.stage = m; update(); } });
+    } catch (e) {
+      item.error = e.name === "AbortError" ? "Stopped." : e.message;
+    } finally {
+      state.ctrl = null;
+      setBusy(false);
+      update();
+      item.node.scrollIntoView({ block: "start" });      // long results: show the answer, not the end
+      prompt.focus();
+    }
+  }
+
   $("#composer").addEventListener("submit", (e) => {
     e.preventDefault();
     if (busy()) { state.ctrl.abort(); return; }
     const text = prompt.value.trim();
     if (!text) return;
     prompt.value = "";
-    ask(text);
+    (expertBox.checked ? askExpert : ask)(text);
   });
   prompt.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); }

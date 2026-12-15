@@ -21,7 +21,8 @@ _DEFAULTS = {
             "tool_result_chars": 2500},
     "hardware": {"mode": "auto", "tunnel_vna_url": "socket://127.0.0.1:4456",
                  "completeease_hosts": ["127.0.0.1:4444"]},
-    "paths": {"calibration": "", "materials_db": "", "data_dir": ""},
+    "expert": {"embed_model": "nomic-embed-text", "min_similarity": 0.6},
+    "paths": {"calibration": "", "materials_db": "", "data_dir": "", "expert_index": ""},
 }
 
 
@@ -77,3 +78,9 @@ def data_root() -> Path:
         return HOME / "multimules" / "data"
     # deployed (ROOT is a release dir): stay out of it
     return ROOT / "data" if (ROOT / "multimules").is_dir() else HOME / "cnms-agent-data"
+
+
+def expert_index() -> Path:
+    """Expert mode's document index (see agent_core/expert)."""
+    raw = os.environ.get("CNMS_EXPERT_INDEX") or CFG["paths"].get("expert_index")
+    return Path(raw).expanduser() if raw else ROOT / "expert_data" / "index.sqlite"

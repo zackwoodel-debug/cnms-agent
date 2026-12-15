@@ -10,12 +10,21 @@ import json
 import time
 import urllib.request
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 
-from agent_core import config, tools, web
+from agent_core import config, guard, tools, web
+from agent_core.expert import web as expert_web
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = config.ROOT / "web"
+
+
+@app.before_request
+def same_origin_only():
+    """Every POST here can reach an instrument or private documents."""
+    why = request.method == "POST" and guard.refuse(request)
+    if why:
+        return jsonify({"ok": False, "error": why}), 403
 
 
 @app.get("/")
@@ -52,7 +61,8 @@ def status():
 
 @app.post("/api/tool")
 def tool():
-    body = request.get_json(force=True, silent=True) or {}
+    body = request.get_json(silent=True)             # JSON content type only: no cross-site form posts
+    body = body if isinstance(body, dict) else {}
     name, args = body.get("name"), body.get("args") or {}
     if name not in tools.TOOLS or not isinstance(args, dict):
         return jsonify({"ok": False, "error": "unknown tool or bad args"}), 400
@@ -63,11 +73,25 @@ def tool():
 @app.post("/api/chat")
 def chat():
     try:
-        history, model = web.parse_chat(request.get_json(force=True, silent=True) or {})
+        history, model = web.parse_chat(request.get_json(silent=True) or {})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return Response(web.ndjson_events(history, model), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/expert")
+def expert():
+    try:
+        args = expert_web.parse(request.get_json(silent=True))    # JSON content type only: no cross-site form posts
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return Response(expert_web.events(args), mimetype="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/expert/view.js")
+def expert_view():
+    return send_file(expert_web.VIEW_JS)
 
 
 if __name__ == "__main__":

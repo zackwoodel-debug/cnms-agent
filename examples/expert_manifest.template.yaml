@@ -1,0 +1,57 @@
+# Copy to expert_data/sources/manifest.yaml and list every document you add.
+# Files in the folder that are not listed here are reported and NOT indexed.
+#
+# Required: id, file, title, source_type, collection, technique, revision
+# Optional: manufacturer, instrument_model, software_package, software_version, url
+#
+#   id          stable: citations use it, so do not reuse or rename it
+#   file        path relative to this manifest's folder (.pdf .md .txt .html .htm)
+#   collection  literature        read by the Literature Expert
+#               physics_software  read only by the Physics & Software Checker
+#   technique   XRR, NR, QCM, SE, SPR or general (one, or a [list])
+#   revision    printed revision or publication date. Quote it.
+#   software_version  QUOTE IT: unquoted 6.50 becomes the number 6.5
+#   instrument_model  exact model (or a [list] if the document names several)
+#
+# Every entry below is a placeholder. Replace them; none of these files ship.
+sources:
+  - id: xrr-review-PLACEHOLDER
+    file: xrr/REPLACE_ME.pdf
+    title: "REPLACE: exact title of the XRR review"
+    source_type: review_paper        # or textbook, manual, lab_procedure, package_docs
+    collection: literature
+    technique: XRR
+    revision: "REPLACE: year"
+    url: "REPLACE: DOI or URL"
+
+  - id: woollam-m2000-manual-PLACEHOLDER
+    file: woollam/m2000/REPLACE_ME.pdf
+    title: "REPLACE: exact manual title"
+    source_type: manual
+    collection: literature
+    technique: SE
+    revision: "REPLACE: revision printed on the cover"
+    manufacturer: J.A. Woollam
+    instrument_model: M-2000
+
+  - id: completeease-VERSION-PLACEHOLDER   # one entry (and id) per version
+    file: woollam/completeease/VERSION/REPLACE_ME.pdf
+    title: "REPLACE: exact manual title"
+    source_type: manual
+    collection: literature
+    technique: SE
+    revision: "REPLACE: revision or date"
+    manufacturer: J.A. Woollam
+    software_package: CompleteEASE
+    software_version: "REPLACE: full version"
+
+  - id: refnx-VERSION-PLACEHOLDER
+    file: checker/refnx/VERSION/REPLACE_ME.html
+    title: "REPLACE: page title"
+    source_type: package_docs
+    collection: physics_software
+    technique: [XRR, NR]
+    revision: "REPLACE: date saved"
+    software_package: refnx
+    software_version: "REPLACE: full version"
+    url: "REPLACE: page URL"
