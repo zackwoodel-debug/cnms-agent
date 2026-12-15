@@ -248,6 +248,16 @@ def _ungrounded_number(text, cited):
                  if value not in known or (unit and not {unit, None} & known[value])), None)
 
 
+# shortcut: the properties mixed up so far or most costly to mix up; add others when one is missed
+_PROPERTIES = {"thick": "thickness", "diameter": "diameter", "rough": "roughness", "densit": "density", "sensitivit": "sensitivity"}
+
+
+def _wrong_property(text, cited):
+    """A property the text gives a number for, but that no cited excerpt mentions. PDF headings can have spaces inside words."""
+    cited = re.sub(r"\s", "", " ".join(cited)).lower()
+    return next((name for root, name in _PROPERTIES.items() if root in text.lower() and root not in cited), None) if _quantities(text) else None
+
+
 _FUNCTIONS = "sin|cos|tan|exp|log|ln|sqrt|arcsin|arccos|arctan|Re|Im"
 
 
@@ -545,6 +555,9 @@ def _run(question, model, request, given, client, corpus, vector, off):
         n = _ungrounded_number(_without_versions(text, [hits[i] for i in cited_ids]), cited)
         if n is not None:
             return f"The number {n} is not in the cited source."
+        prop = _wrong_property(_without_versions(text, [hits[i] for i in cited_ids]), cited)
+        if prop:
+            return f"The cited source does not mention {prop}, so its number is for something else."
         unsupported = se.unsupported_claim(text, any(f["check"] == "fit_uniqueness" for f in findings))
         if unsupported:
             return unsupported

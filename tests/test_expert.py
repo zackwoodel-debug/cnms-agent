@@ -1159,6 +1159,15 @@ class Gaps(Base):
         self.assertEqual([e["type"] for e in ev].count("expert"), 1)
         self.assertEqual((ev[-1]["result"]["state"], f.calls), ("abstained", []))
 
+    def test_number_of_another_property_is_withheld(self):
+        # seen live: a data sheet with the electrode diameter only was cited for the electrode thickness
+        self.build(self.entry("s", "s.md", "QCM sensor. 12.0 / 5.0 MM E LECTRODE D IAMETER. Gold electrode.", technique="QCM"))
+        ask = lambda text: self.ask("What is the gold electrode thickness of the QCM sensor?", FakeOllama(claim(text)))
+        r = ask("Gold electrode thickness of the QCM sensor is 12.0 mm")
+        self.assertEqual((r["answer"], len(r["withheld"])), ([], 1))
+        self.assertIn("thickness", r["withheld"][0]["reason"])
+        self.assertEqual(len(ask("The gold electrode diameter of the QCM sensor is 12.0 mm")["answer"]), 1)
+
     def test_manifest_metadata_change_reindexes(self):
         self.build(self.entry("a", "a.md", "zebra", revision="A"))
         r = self.build(self.entry("a", "a.md", revision="B"))

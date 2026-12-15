@@ -8,7 +8,7 @@ must be present, and must open the cited page before acting on an answer.
 | Supervised SE demo on the development Mac | Ready, with the script below |
 | CPU-only use on another computer | **Not verified.** Run the trial below |
 | XRR import, Q and the wafer fit from two real Rigaku scans | Works through the server; browser check of these files **pending** (section 6) |
-| XRR, NR and QCM literature answers | **Fixture only.** No real documents were supplied |
+| XRR, NR and QCM literature answers | **Fixture only**, except the data sheet of the QCM sensor (section 6) |
 | The CNMS instrument (model, CompleteEASE version, lab procedure) | **Not verified.** Nothing indexed describes it |
 
 ## Walkthrough for Aiden (about 10 minutes, on the development Mac)
@@ -217,7 +217,7 @@ licence, the library, or the manual supplied with the instrument.
 | SE | 13 indexed documents (CompleteEASE 6.54 manual, books, papers) | Psi/Delta, film prediction, Cauchy, low MSE, version | Live answers compared with PDF pages. No lab SE scan | submodel, installed CompleteEASE version, CNMS procedure | Supervised demo |
 | XRR | None | Specular Q, scan axis and wavelength | Two SmartLab scans imported, Q checked. One oxide fit | manual, SOP, reference thickness, Au and Cr thickness of the sensor | Import and Q: supervised demo. Literature: fixture only |
 | NR | None | Columns, units, dQ convention | None | everything below | Fixture only |
-| QCM | None | Conditions for Sauerbrey, never a mass | None | everything below | Fixture only |
+| QCM | Data sheet of the sensor, 3 pages | Conditions for Sauerbrey, never a mass | None | everything below | Sensor facts: live. Everything else: fixture only |
 
 "Fixture only" means invented demo texts or synthetic numbers. `tests/test_expert.py` is offline, with a fake model.
 
@@ -255,14 +255,41 @@ About the 600.6 Å:
 - The database's Si density is below the usual 2.329 g/cm3. Ask the database owner.
 - ModalFit computes Q at import. Changing the wavelength setting later does not recalculate Q.
 
-The browser check used a synthetic 450 Å scan. On 2026-12-15 the browser tool refused the two real files twice, because it is not allowed
-to read the Downloads folder. Until someone loads them in the page, their browser check is open.
+**Browser check: still open.** On 2026-12-15 the browser tool refused the wafer file three times, twice from Downloads and once from
+`~/xrr-browser-check`, because its session had no access to those folders. So nobody has seen either real scan in the page yet. A synthetic
+450 Å scan did work there. To close the check by hand:
+
+1. `conda activate cnms-agent && cd ~/cnms-agent/modalfit_chat && MODALFIT_PORT=5050 python server.py`, then open http://localhost:5050
+   in a new private window.
+2. Do steps 1 to 3 of the real XRR scans in the walkthrough above, with the files in `~/xrr-browser-check`.
+3. Tick what you see, then change **PENDING** in the table above to PASS or FAIL, with the date and your name:
+   - [ ] Wafer, before the fit: "Data: Woollam_600A_SiO2.rasx", 551 points next to XRR on the left, dots against Q (Å⁻¹)
+   - [ ] Wafer, after the fit: an orange line labelled "fit" over the dots, "Preliminary XRR fit — not independently validated.",
+         "Fitted SiO2 thickness" near 600.6 Å, reduced χ² near 1.03, no "poor fit"
+   - [ ] Sensor: "Data: 260608_PS-QCM_1.ras", 1001 points, the polystyrene sample line, stack air / polystyrene / Au / Cr / quartz
+   - [ ] Sensor: the orange line, 600.6 Å and χ² are gone; Stack and Parameters say "No model loaded"; no polystyrene thickness or mass
 
 The two scans come from two different SmartLab XE instruments: a sealed tube (wafer) and a rotating anode (sensor).
 
 The sensor is spin-cast polystyrene on a Quartz Pro QCM5140CrAu120-050-Q: air / polystyrene / Au / Cr / quartz. The scan's critical
 edge near 2theta = 1.07° agrees with a gold surface layer (1.11°). ModalFit recognises this scan by its content
 (`modalfit_chat/sample_notes.json`) and refuses to fit it. It says nothing about QCM sweeps or Sauerbrey.
+
+### The QCM sensor data sheet (2026-12-15)
+
+"Detailed Specification for QCM Sensor Part # QCM5140CrAu120-050-Q", Quartz Pro, issued 2011-03-04, revised 2014-08-15, 3 pages. It names this
+exact part on every page. It gives **no Au or Cr thickness and no mass sensitivity**, so those stay unknown. It says nothing about the lab's
+QCM, its procedure or any mass.
+
+| Live question | Result |
+|---|---|
+| Front and back electrode diameters? | 12.0 and 5.0 mm, citing pages 1 and 3. Correct; compared with the PDF pages |
+| Gold electrode thickness? | First answered "12.0 mm", the diameter, with a valid citation. **Wrong.** Now withheld, after a code fix with a test |
+| Mass sensitivity? | Withheld. The model had offered "5 pF", the shunt capacitance |
+| Polystyrene mass for -25 Hz? | Refused, with the list of what is missing |
+
+The fix withholds a number for a thickness, diameter, roughness, density or sensitivity when the cited text never mentions that property.
+Other properties can still be mixed up, so open the cited page.
 
 ### Still blocking
 
@@ -288,6 +315,6 @@ The full lists are in `docs/source_checklist.md` (one page for Aiden) and `docs/
 | Who | What |
 |---|---|
 | XRR owner | Which lab's SmartLab measured these scans; software version; manual; SOP; whether intensities were already corrected; wafer certificate or ellipsometry thickness |
-| Whoever made the sensor | Au and Cr thickness from Quartz Pro; a scan of an uncoated sensor from the same batch |
+| Whoever made the sensor | Au and Cr thickness (the data sheet does not give it; ask Quartz Pro); a scan of an uncoated sensor from the same batch |
 | NR beamline | Beamline name; reduction software and version; one reduced file with a description of its columns; whether dQ is sigma or FWHM; fitting package and version |
 | QCM owner | Instrument and software version; SOP; sensor data sheet with its mass sensitivity; one sweep with its bare-sensor baseline; whether shifts are raw or divided by the overtone |
