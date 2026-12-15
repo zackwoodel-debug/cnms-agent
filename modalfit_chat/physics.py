@@ -646,6 +646,19 @@ def _voigt_layer_impedance(f, entry):
     return Z_L
 
 
+def qcm_curve(r, f):
+    """(G, B) in siemens at frequencies f, for one overtone of compute_qcm's result."""
+    w = 2.0 * np.pi * np.asarray(f, dtype=float)
+    Y = 1.0 / (r["R1"] + 1j * (w * r["L1"] - 1.0 / (w * r["C1"]))) + 1j * w * r["C0"]
+    return np.real(Y), np.imag(Y)
+
+
+def qcm_fit_mask(f, G, lo, hi):
+    """Points within [lo, hi] kHz of the MEASURED resonance (the peak of G). Measured from the model's own
+    resonance, a wrong model could move its range off the data and be scored on fewer points."""
+    return _range_mask((f - f[np.argmax(G)]) * 1e-3, lo, hi)
+
+
 def compute_qcm(stack, f_fund=5e6, overtones=None, f_span_rel=2e-4, n_pts=500,
                 C0=SARK_C0_DEFAULT, R1_base=SARK_R1_DEFAULT, vary_params=None):
     if overtones is None:
@@ -678,19 +691,10 @@ def compute_qcm(stack, f_fund=5e6, overtones=None, f_span_rel=2e-4, n_pts=500,
         R1_eff = R1_base + 2.0 * np.real(dZ) * omega_n * L1
         f0_eff = 1.0 / (2 * np.pi * np.sqrt(L1_eff * C1))
         f_arr = np.linspace(f0_eff * (1 - f_span_rel), f0_eff * (1 + f_span_rel), n_pts)
-        omega_arr = 2.0 * np.pi * f_arr
-        Zs_motional = R1_eff + 1j * (omega_arr * L1_eff - 1.0 / (omega_arr * C1))
-        Y_total = 1.0 / Zs_motional + 1j * omega_arr * C0
-        results[n] = {
-            "f": f_arr,
-            "f_off": (f_arr - f0_eff) * 1e-3,
-            "G": np.real(Y_total),
-            "B": np.imag(Y_total),
-            "f0": f0_eff,
-            "R1": R1_eff,
-            "L1": L1_eff,
-            "C1": C1,
-        }
+        r = {"f": f_arr, "f_off": (f_arr - f0_eff) * 1e-3, "f0": f0_eff,
+             "R1": R1_eff, "L1": L1_eff, "C1": C1, "C0": C0}
+        r["G"], r["B"] = qcm_curve(r, f_arr)
+        results[n] = r
     return results
 
 
@@ -1424,6 +1428,7 @@ class FitEngine:
         self._snapshot = None
         self.result = None
         self.chain = None
+        self._unit = 1.0
 
     def _x_to_vp(self, x):
         return {sp.key: x[i] for i, sp in enumerate(self.vary_specs)}
@@ -1543,13 +1548,10 @@ class FitEngine:
                     if n not in res_qcm:
                         continue
                     f_d, G_d, B_d = ov_exp[n]
-                    f0 = res_qcm[n]["f0"]
-                    df_d_kHz = (f_d - f0) * 1e-3
-                    m = _range_mask(df_d_kHz, fit_df_min, fit_df_max)
+                    m = qcm_fit_mask(f_d, G_d, fit_df_min, fit_df_max)
                     if not m.any():
                         continue
-                    G_m = np.interp(f_d[m], res_qcm[n]["f"], res_qcm[n]["G"])
-                    B_m = np.interp(f_d[m], res_qcm[n]["f"], res_qcm[n]["B"])
+                    G_m, B_m = qcm_curve(res_qcm[n], f_d[m])
                     r_g = residuals_flat(G_m, G_d[m])
                     r_b = residuals_flat(B_m, B_d[m])
                     r_qcm += [r_g, r_b]
@@ -1604,7 +1606,45 @@ class FitEngine:
         return arr
 
     def objective(self, x):
-        return 0.5 * np.sum(self.residuals(x) ** 2)
+        return 0.5 * np.sum(self.residuals(x) ** 2) / self._unit
+
+    def _scan_points(self, width_A):
+        """Enough thicknesses across width_A that the dip at the right one is not stepped over."""
+        n = 100
+        for tech, s in (("XRR", self.xrr_s), ("NR", self.nr_s)):
+            if self.tech_active.get(tech) and tech in self.exp_data:
+                Q = np.asarray(self.exp_data[tech][0], dtype=float)
+                Q = Q[_range_mask(Q, s.get("fit_q_min"), s.get("fit_q_max"))]
+                if Q.size:          # a fringe repeats every 2 pi / Q in thickness
+                    n = max(n, int(4 * width_A * Q.max() / (2 * np.pi)))
+        if self.tech_active.get("QCM") and "QCM" in self.exp_data:
+            n = max(n, 1000)        # a resonance is narrow compared with how far the film moves it
+        return min(n, 2000)
+
+    def _find_start(self, x0, lo, hi):
+        """The chi^2 of a film thickness has many false minima. Scan each free thickness over its bounds and
+        polish the best dips, so that every algorithm starts from the deepest one found.
+
+        shortcut: films are scanned one at a time, for up to three rounds, not in combination; stacks whose
+        films mask each other may need a joint scan."""
+        def polish(x):
+            r = optimize.minimize(self.objective, x, method="L-BFGS-B", bounds=list(zip(lo, hi)), options={"maxiter": 30})
+            return min((r.x, x), key=self.objective)
+
+        best = x0
+        films = [i for i, sp in enumerate(self.vary_specs) if sp.key.endswith(":thick") and hi[i] > lo[i]]
+        for i in films * (3 if len(films) > 1 else 1):      # a film's scan is only as good as the other films' values
+            sp = self.vary_specs[i]
+            grid = np.linspace(lo[i], hi[i], self._scan_points(hi[i] - lo[i]))
+            self.callback(f"Scanning {sp.label}: {len(grid)} values from {lo[i]:g} to {hi[i]:g}")
+            tries = np.tile(best, (len(grid), 1))
+            tries[:, i] = grid
+            cost = np.array([self.objective(x) for x in tries])
+            edge = np.r_[np.inf, cost, np.inf]
+            dips = np.flatnonzero((cost <= edge[:-2]) & (cost <= edge[2:]))
+            dips = dips[np.argsort(cost[dips])][:5]
+            best = min([polish(x) for x in (best, *tries[dips])], key=self.objective)
+        return best
 
     def run(self, algorithm="L-BFGS-B", n_walkers=32, n_steps=500):
         if not self.vary_specs:
@@ -1617,6 +1657,10 @@ class FitEngine:
         self._best_chi2 = np.inf
         self._snapshot = None
         self.callback(f"Starting {algorithm}  ({len(self.vary_specs)} free params)...")
+        x0 = np.clip(x0, lo, hi)
+        self._unit = 1.0            # unweighted QCM residuals are ~1e-3: rescale, or L-BFGS-B stops at once
+        self._unit = min(1.0, self.objective(x0)) or 1.0
+        x0 = self._start = self._find_start(x0, lo, hi)
 
         if algorithm == "L-BFGS-B":
             res = optimize.minimize(self.objective, x0, method="L-BFGS-B",
@@ -1631,7 +1675,7 @@ class FitEngine:
             self._finalise(res.x)
         elif algorithm == "Differential Evolution":
             res = optimize.differential_evolution(
-                self.objective, bnds, maxiter=1000, tol=1e-8,
+                self.objective, bnds, x0=x0, maxiter=1000, tol=1e-8,
                 seed=42, workers=1, polish=True,
                 callback=lambda xk, convergence:
                     self.callback(f"DE  conv={convergence:.4f}"))
@@ -1681,8 +1725,10 @@ class FitEngine:
             raise ValueError(f"Unknown algorithm: {algorithm}")
 
     def _finalise(self, x_best):
+        x_best = np.clip(x_best, [sp.lo for sp in self.vary_specs], [sp.hi for sp in self.vary_specs])
+        x_best = min((x_best, self._start), key=self.objective)     # never end worse than the start
         for i, sp in enumerate(self.vary_specs):
-            sp.value = float(np.clip(x_best[i], sp.lo, sp.hi))
+            sp.value = float(x_best[i])
         self.callback(f"Done.  Best chi^2 = {self._best_chi2:.6g}")
         for sp in self.vary_specs:
             self.callback(f"  {sp.label:<36s} = {sp.value:.6g}")

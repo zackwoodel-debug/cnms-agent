@@ -945,6 +945,57 @@ class DataView(unittest.TestCase):
         self.assertEqual((t["value"], t["min"], t["max"]), (700, 200, 1200))
 
 
+class FitSearch(unittest.TestCase):
+    """Fits of SYNTHETIC curves made by the same model, so the right answer is known. This tests the search, not the physics."""
+    @classmethod
+    def setUpClass(cls):
+        sys.path.append(str(ROOT / "modalfit_chat"))
+        import numpy as np
+        import physics
+        cls.np, cls.P = np, physics
+
+    def stack(self, *films):
+        v = lambda x: {"value": x}
+        return ([{"label": "Air", "role": "ambient", "xray": {"sld_real": v(0.0), "sld_imag": v(0.0)}}]
+                + [{"label": n, "role": "layer", "structural": {"thickness": {"value": d, "min": 120, "max": 1850}, "roughness": v(3)},
+                    "molecular": {"formula": f, "density": rho}} for n, f, rho, d in films]
+                + [{"label": "Si", "role": "substrate", "structural": {"roughness": v(3)}, "molecular": {"formula": "Si", "density": 2.33}}])
+
+    def fit(self, tech, data, stack, algorithm="L-BFGS-B", **kw):
+        params = self.P.extract_params(stack)
+        for p in params:
+            p.vary = p.key.endswith(":thick")
+        engine = self.P.FitEngine(stack, {tech: data}, {tech: True}, params, **kw)
+        engine.run(algorithm=algorithm, n_walkers=8, n_steps=40)
+        return engine.best_vary_params()
+
+    def xrr(self, stack):
+        Q = self.np.linspace(0.03, 0.35, 120)
+        R = self.P.compute_xrr(stack, Q)
+        return Q, R, R * 0.03 + 1e-9, None
+
+    def test_every_algorithm_finds_the_film_from_a_wrong_start(self):
+        data = self.xrr(self.stack(("F", "SiO2", 2.2, 600)))
+        for algorithm in self.P.FitEngine.ALGORITHMS:
+            for start in (590, 1500) if algorithm == "L-BFGS-B" else (590,):
+                got = self.fit("XRR", data, self.stack(("F", "SiO2", 2.2, start)), algorithm)
+                self.assertAlmostEqual(got["F:thick"], 600, delta=1, msg=f"{algorithm} from {start}")
+
+    def test_two_films_are_both_found(self):
+        data = self.xrr(self.stack(("F", "SiO2", 2.2, 400), ("M", "Au", 19.3, 250)))
+        got = self.fit("XRR", data, self.stack(("F", "SiO2", 2.2, 800), ("M", "Au", 19.3, 180)))
+        self.assertAlmostEqual(got["F:thick"], 400, delta=2)
+        self.assertAlmostEqual(got["M:thick"], 250, delta=2)
+
+    def test_qcm_film_is_found_from_one_overtone_and_the_range_cannot_avoid_the_data(self):
+        near = {"fit_df_min": -5.0, "fit_df_max": 5.0}
+        r = self.P.compute_qcm(self.stack(("F", "SiO2", 2.2, 500)), overtones=[1])[1]
+        data = {1: (r["f"], r["G"], r["B"])}
+        for start in (450, 1400):
+            got = self.fit("QCM", data, self.stack(("F", "SiO2", 2.2, start)), qcm_settings=near)
+            self.assertAlmostEqual(got["F:thick"], 500, delta=1, msg=f"from {start}")
+
+
 class Software(unittest.TestCase):
     def test_three_kinds_of_knowledge_are_separate(self):
         f = checks.software("refnx", None, [], "What does ReflectModel take?")

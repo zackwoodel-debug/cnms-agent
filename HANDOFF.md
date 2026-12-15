@@ -299,12 +299,19 @@ Other properties can still be mixed up, so open the cited page.
 - Not rehearsed. `setup.sh` downloads packages and models, which needs your approval. The packaged copy passed both test files, but in the
   existing Python environment.
 
-**A fit can settle on the wrong thickness**
-- Synthetic scans with a known film, only the thickness fitted, 2026-12-15. SE, NR and SPR recovered it. XRR (true 600 Å, start 590 Å) did
-  not with any of the five algorithms: Differential Evolution ended at 1776 Å with reduced χ² 1.5. QCM with one overtone
-  (true 500 Å, start 450 Å) ended at 1270 Å, where no data overlapped the model; the page now says that this is not a result.
-- The curves themselves are right: χ² is about 0 at the true thickness. The search misses it. A low χ² alone does not prove a thickness,
-  so narrow the thickness bounds and repeat the fit from several start values. The fitting code was not changed.
+**What a fitted thickness does and does not tell you**
+- Until 2026-12-15 a fit started from one thickness and could stop at a wrong one (XRR, true 600 Å: 1776 Å with reduced χ² 1.5). Every fit
+  now scans each free thickness over its bounds first. Synthetic scans: all five algorithms find the film, and stacks of two and
+  three films were found too. The real wafer gives 600.56 Å (χ² 1.03) from start values of 250, 700 and 1150 Å.
+- Thick films stay ambiguous in XRR. With the default resolution, synthetic films of 1400 and 1700 Å were fitted 70 to 400 Å off, with a χ²
+  as good as at the true value, because the fringes are blurred. 1100 Å was still right. Check such films with another method.
+- The scan only looks inside the thickness bounds, one film at a time. Finding the best match does not validate the model.
+
+**QCM curves are wrong. Do not use a QCM thickness or mass from ModalFit yet**
+- `compute_qcm` was compared with textbook limits on 2026-12-15. A rigid film (1000 kg/m³, 100 Å, 1 GPa) should shift each overtone by
+  -57 Hz (Sauerbrey); it gives -1799 Hz. Water should give -717 Hz at 5 MHz (Kanazawa); it gives -404 Hz.
+- Two terms look wrong: the film's wave number uses sqrt(ρ/Z) where ω·ρ/Z is expected, and the liquid term divides by 2π where 2 is
+  expected. With both changed in a test, the results match (-60 Hz with air included, and -717 Hz). Not changed in the code: it needs a decision.
 
 **CPU-only**
 - Not run. Use section 4.

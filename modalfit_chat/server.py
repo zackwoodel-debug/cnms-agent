@@ -936,10 +936,9 @@ def _predict_one(sess, tech, vp, n_free=0):
                 f_d, G_d, B_d = sess.exp_data[tech][n]
                 f0_data = r["f0"]
                 df_d_kHz = (f_d - f0_data) * 1e-3
-                m = P._range_mask(df_d_kHz, fit_df_min, fit_df_max)
+                m = P.qcm_fit_mask(f_d, G_d, fit_df_min, fit_df_max)
                 if m.any():
-                    G_m_i = np.interp(f_d[m], r["f"], r["G"])
-                    B_m_i = np.interp(f_d[m], r["f"], r["B"])
+                    G_m_i, B_m_i = P.qcm_curve(r, f_d[m])
                     c2_g = P.chi2(G_m_i, G_d[m])
                     c2_b = P.chi2(B_m_i, B_d[m])
                     entry["chi2_G"] = c2_g
@@ -1123,7 +1122,7 @@ def _live_results(sess, snap):
                     df_kHz = (f_d - r["f0"]) * 1e-3
                     entry["data"] = {"f_off_kHz": _jl(df_kHz), "G_mS": _jl(G_d, 1e3),
                                      "B_mS": _jl(B_d, 1e3),
-                                     "in_fit": P._range_mask(df_kHz, lo, hi).tolist()}
+                                     "in_fit": P.qcm_fit_mask(f_d, G_d, lo, hi).tolist()}
                 ovs[str(n)] = entry
             out[tech] = {**base, "overtones": ovs, "fit_range_kHz": [lo, hi]}
     return out
