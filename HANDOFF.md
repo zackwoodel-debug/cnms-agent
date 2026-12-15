@@ -294,7 +294,6 @@ Other properties can still be mixed up, so open the cited page.
 ### Still blocking
 
 **Security**
-- The public `main` branch has no protection against requests from other websites until `expert-mode` is merged.
 - There is no login. Keep both servers on this computer only.
 
 **Clean install**

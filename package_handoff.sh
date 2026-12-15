@@ -19,7 +19,7 @@ ALLOW=(.gitignore README.md HANDOFF.md config.yaml setup.sh requirements-agent.t
        multimules/requirements-multimules.txt multimules/imes_libs/__init__.py multimules/imes_libs/nanovna.py
        multimules/imes_libs/filexfer.py
        tests/test_agent.py tests/test_expert.py tests/accept_xrr.py web
-       docs/source_checklist.md docs/source_inventory.md)
+       docs/expert_mode.md docs/source_checklist.md docs/source_inventory.md)
 mkdir -p "$OUT"
 rsync -aR --exclude __pycache__ --exclude .DS_Store "${ALLOW[@]}" "$OUT/"
 
