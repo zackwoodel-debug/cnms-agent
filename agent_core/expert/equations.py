@@ -30,6 +30,16 @@ RECORDS = {
                       "expected": {"normalized_shift_hz": -25}, "tolerance": 1e-12},
         "reviewed": "definition only",
         "human_review": None},
+    "sauerbrey_limit": {
+        "formula": "delta f / n proportional to -(film mass per unit area), for a very thin film; delta Gamma about 0",
+        "source": "Johannsmann, Langhoff, Leppin, Sensors 21, 3490 (2021), section 4.5.1, Eq. (42); the film need not be like the quartz: "
+                  "section 1, text with Figure 2",
+        "inputs": {"question": "asks what the relation assumes"},
+        "conventions": "a rule, not a calculation",
+        "assumptions": ["very thin film", "not sheared to any appreciable extent by its own inertia", "a dry film; a layer in liquid needs section 4.6"],
+        "test_case": None,
+        "reviewed": "compared with the article text by Claude Code on 2026-12-15; not yet reviewed by a person",
+        "human_review": None},
     "psi_delta": {
         "formula": "rho = r_p / r_s; Psi = atan|rho|; Delta = arg(rho) for rho = tan(Psi) exp(+i Delta), "
                    "-arg(rho) for rho = tan(Psi) exp(-i Delta)",

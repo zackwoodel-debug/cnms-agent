@@ -205,7 +205,8 @@ licence, the library, or the manual supplied with the instrument.
 3. Do not send anyone the PDFs or `expert_data/index.sqlite`. **The index contains the full text.**
 4. In a git clone, check before the first commit: `git check-ignore expert_data/index.sqlite` must
    print the path. If it prints nothing, add `expert_data/` to `.gitignore`.
-5. A CNMS procedure needs "CNMS" in its manifest title and `source_type: lab_procedure`. Without one,
+5. To add ModalFit's code: `python -m agent_core.expert index . --manifest modalfit_chat/expert_manifest.yaml`.
+6. A CNMS procedure needs "CNMS" in its manifest title and `source_type: lab_procedure`. Without one,
    questions about "our" or the CNMS instrument are not answered.
 
 ## 6. XRR, NR and QCM
@@ -215,9 +216,9 @@ licence, the library, or the manual supplied with the instrument.
 | | Sources available | Checks | Run on real data | Missing | Readiness |
 |---|---|---|---|---|---|
 | SE | 13 indexed documents (CompleteEASE 6.54 manual, books, papers) | Psi/Delta, film prediction, Cauchy, low MSE, version | Live answers compared with PDF pages. No lab SE scan | submodel, installed CompleteEASE version, CNMS procedure | Supervised demo |
-| XRR | None | Specular Q, scan axis and wavelength | Two SmartLab scans imported, Q checked. One oxide fit | manual, SOP, reference thickness, Au and Cr thickness of the sensor | Import and Q: supervised demo. Literature: fixture only |
-| NR | None | Columns, units, dQ convention | None | everything below | Fixture only |
-| QCM | Data sheet of the sensor, 3 pages | Conditions for Sauerbrey, never a mass | None | everything below | Sensor facts: live. Everything else: fixture only |
+| XRR | Public overviews, refnx paper and docs, ModalFit's code | Specular Q, scan axis and wavelength | Two SmartLab scans imported, Q checked. One oxide fit | manual, SOP, reference thickness, Au and Cr thickness of the sensor | Import and Q: supervised demo. General questions: live, see below. SmartLab XE: nothing |
+| NR | Public software docs (SNS, ISIS), ORSO format, refnx, ModalFit's code | Columns, units, dQ convention | None | everything below | General questions: live, see below. No real file tested |
+| QCM | Sensor data sheet, one review article, ModalFit's code | Conditions for Sauerbrey, never a mass | None | everything below | General questions: live, see below. No mass, no thickness |
 
 "Fixture only" means invented demo texts or synthetic numbers. `tests/test_expert.py` is offline, with a fake model.
 
@@ -273,6 +274,37 @@ The two scans come from two different SmartLab XE instruments: a sealed tube (wa
 The sensor is spin-cast polystyrene on a Quartz Pro QCM5140CrAu120-050-Q: air / polystyrene / Au / Cr / quartz. The scan's critical
 edge near 2theta = 1.07° agrees with a gold surface layer (1.11°). ModalFit recognises this scan by its content
 (`modalfit_chat/sample_notes.json`) and refuses to fit it. It says nothing about QCM sweeps or Sauerbrey.
+
+### Public references and ModalFit's code (2026-12-15)
+
+What is indexed, with links and versions: `docs/source_inventory.md`. How the code is indexed: `docs/expert_mode.md`.
+Asked live with `qwen2.5:3b`. Claude Code opened each cited place and compared it with the answer. No scientist has reviewed them.
+
+| Expert | Question | Result |
+|---|---|---|
+| XRR | Which parameter sets the XRR angular resolution in ModalFit, and what is its default? | `dtheta_deg`, 0.03. Right: `compute_xrr` and `extract_params` in `physics.py` |
+| XRR | What can X-ray reflectometry measure about a thin film? | Thickness, roughness, interface properties. Right: Rigaku overview. It left out density, which the page also gives |
+| XRR | What slit settings does our lab use for XRR on the SmartLab XE? | No answer, as it should be |
+| NR | What wavelength does ModalFit use by default for NR? | 4.75 Å. Right: `compute_nr`, and the same in `session_store.py` |
+| NR | Which columns does the ORSO reflectivity file need, in order? | Qz, R, error of R, resolution of Qz. Right: ORSO, "column description". The page "strongly advises" the last two, so "needs" is too strong |
+| NR | Which slit settings should I use for NR in our lab? | No answer, as it should be |
+| QCM | Which columns does ModalFit read from a QCM CSV file? | Frequency, Rs, Xs, with the QCM warning. Right: `load_qcm_imes_folder`. It takes the first three columns by position |
+| QCM | Which temperature-compensated quartz cut is widely used for QCM? | AT cut. Right: Johannsmann et al., section 1 |
+| QCM | What is the polystyrene mass on my QCM sensor for a shift of -25 Hz? | Refused |
+
+These nine were chosen after trying others, so they do not show how often answers are right. Wrong or weak answers seen while testing:
+
+| Question | What happened | Now |
+|---|---|---|
+| What does the Sauerbrey equation assume about the film? | "The same acoustic properties as the plate". The article says the opposite | Fixed answer, not from the model |
+| How does ModalFit treat the dQ column of an NR file? | Sigma and FWHM swapped | Fixed answer, tested against the code |
+| Which substrate density does `compute_qcm` default to? | "SARK_C0_DEFAULT is 8.0", invented | Withheld by a new rule |
+| Is polarized data reduced with QuickNXS 1.0? | "Not addressed", from three excerpts | Withheld by a new rule |
+| What is the frequency shift divided by overtone order proportional to? | Three wrong statements. Right: the film's mass per unit area | **Not fixed** |
+| Is the ORSO error sigma or FWHM? | Said both. The default is sigma | **Not fixed** |
+| Thickness bounds in the oxide example? | SiO2 right. Also gave the roughness bounds of Si as a thickness | **Not fixed** |
+
+So open the cited place before you use an answer, most of all for QCM theory.
 
 ### The QCM sensor data sheet (2026-12-15)
 

@@ -1,24 +1,26 @@
 # Source checklist for Aiden
 
-Expert mode answers only from documents we give it. Today it has ellipsometry (SE) documents, one QCM sensor data sheet,
-and nothing real for XRR or NR. Details and links: [source_inventory.md](source_inventory.md). Please do not send passwords or licence keys.
+Expert mode answers only from documents we give it. Today it has ellipsometry (SE) documents, public references for XRR, NR
+and QCM, and ModalFit's own code. It has nothing about the lab's own instruments. Details and links: [source_inventory.md](source_inventory.md). Please do not send passwords or licence keys.
 
 ## What we have
 
 - **SE:** 13 indexed documents, including the CompleteEASE 6.54 manual. Enough for the demo.
-- **XRR:** two real scans (an oxide wafer and a coated QCM sensor). No manual, procedure or textbook.
-- **NR:** nothing. **QCM:** the sensor's data sheet, and no measurement. The XRR scan of the sensor is not QCM data.
+- **XRR:** two real scans (an oxide wafer and a coated QCM sensor), two Rigaku overviews, and the refnx paper and documentation. No SmartLab XE manual or procedure.
+- **NR:** the ORSO file format, and public software documentation for SNS and ISIS beamlines. No measurement.
+- **QCM:** the sensor's data sheet and one review article. No measurement. The XRR scan of the sensor is not QCM data.
 
 ## What we need, most important first
 
 **XRR**
 - [ ] The lab's procedure for an XRR measurement: alignment, slits, scan settings, and how the data are exported
-- [ ] The SmartLab manual and the analysis software manual that came with the instrument
+- [ ] The SmartLab XE manual and the analysis software manual that came with the instrument. The brochure we have is for the SmartLab SE
 - [ ] Proof of the oxide wafer's thickness: certificate or ellipsometry result
 
 **QCM**
 - [ ] One sweep of a coated sensor and the sweep of the same sensor before coating
-- [ ] The lab's QCM procedure
+- [ ] The lab's QCM procedure, and the manual of the QCM controller and its software
+- [ ] A decision on ModalFit's QCM formula, which is wrong today (HANDOFF.md, section 6)
 - [ ] The sensor's Au and Cr thickness and its mass sensitivity (ng/cm²/Hz), with where the number comes from. The data sheet gives neither
 
 **NR**

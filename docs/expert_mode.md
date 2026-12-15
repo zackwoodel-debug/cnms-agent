@@ -88,9 +88,29 @@ with its own `id` and a quoted `software_version: "6.50"`. Then:
 - "M-2000V" is not answered from a manual marked `M-2000`. If one manual covers several
   models, list them: `instrument_model: [M-2000, M-2000V]`.
 
-**This lab's own instrument.** Questions about the CNMS or "our" ellipsometer are answered only from
-a source with CNMS or ORNL in its title. Until you index such a procedure, they get no answer. Steps
+**This lab's own instrument.** Questions about the CNMS or "our" instrument are answered only from
+a source with CNMS in its title. Until you index such a procedure, they get no answer. An ORNL title is enough only
+for a question that names ORNL and not CNMS or "our": a beamline manual is not this lab's procedure. Steps
 from another lab's `lab_procedure` always carry a warning that says so.
+
+## ModalFit's own code as a source
+
+```bash
+python -m agent_core.expert index . --manifest modalfit_chat/expert_manifest.yaml     # run again after ModalFit changes
+```
+
+This adds the functions, settings, help text, example model and notes listed in
+[expert_manifest.yaml](../modalfit_chat/expert_manifest.yaml), as text. Nothing is run. Citations give the file, function and lines.
+
+- A question that names ModalFit is answered only from these sources, and the answer is marked **ModalFit implementation**.
+- Any other question never sees them, and its answer is marked **Technique reference**.
+- If a file has changed since it was indexed, the answer says so.
+
+**QCM.** ModalFit's QCM formula is a known defect that nobody has reviewed ([HANDOFF.md](../HANDOFF.md), section 6). So:
+
+- asking whether it is right, or for a thickness or mass from it, gets a fixed "do not rely on" answer without the model
+- every other ModalFit QCM answer carries that warning, and a statement that calls the formula correct is withheld
+- a polystyrene mass or thickness is refused, whatever numbers you give
 
 For refnx without a version, the installed version is used. If no version or model is recognized
 in your question, the answer says which ones its sources are for. Read that line: unusual
@@ -110,6 +130,8 @@ gets only the check's result, so ask for explanations separately.
 | Psi and Delta | `r_p`, `r_s` and `rho = tan(Psi) exp(i Delta)` (or `exp(-i Delta)`) in the question | the arithmetic is right, with 0° ≤ Δ < 360° | that your r_p and r_s are right |
 | SE prediction | `wavelength_nm`, `aoi_deg`, `ambient_n`, `film_n`, `film_k`, `film_thickness_nm`, `substrate_n`, `substrate_k` | ModalFit's SE model and a separate analytic formula agree within 1e-6° for one flat film | that the numbers describe your sample |
 | Cauchy | the word Cauchy | you said the film is transparent | where it really absorbs |
+| What Sauerbrey assumes | a question about it | a fixed answer from one review article | that your film meets the assumptions |
+| ModalFit and dQ | ModalFit and `dQ` in the question | a fixed answer, compared with the code by the tests | which convention your file uses |
 | Low MSE means unique | a question that claims it | never passes: the claim is rejected | whether your thickness is right |
 | Software version | a package name | docs for that version are indexed | that the docs are right |
 
@@ -125,7 +147,8 @@ warning, because no check here can show that a model is right or unique. Stateme
 A citation shows where a statement came from, not that it is right: a small model can misread
 its source. Statements are withheld if they contain a number (or unit) that the cited excerpt does
 not state, name a different technique, contain an equation that is not word for word in the
-excerpt, share few words with it, or claim that a low MSE proves a result. Signs are not compared.
+excerpt, share few words with it, claim that a low MSE proves a result, or claim that a document does not
+mention something. For code, a setting and its value must stand on the same line. Signs are not compared.
 
 These checks cannot tell whether a sentence *means* the same as its source. In a first test on real
 SE manuals, 3 of 6 new questions got a good answer, 2 a partial one and 1 a wrong one. Use the

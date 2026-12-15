@@ -13,6 +13,8 @@ import re
 import unicodedata
 from decimal import Decimal
 
+from .equations import RECORDS
+
 ORDER = ["pass", "warn", "insufficient_evidence", "fail"]
 INPUT_KEYS = {
     "angle_deg", "convention", "wavelength_angstrom", "claimed_q",                       # specular Q
@@ -174,6 +176,17 @@ _LOADER_FACTS = {
 }
 
 
+def modalfit_dq():
+    return {**_finding(
+        "modalfit_dq_convention", "pass", ["Compared with this checkout by tests/test_expert.py."],
+        "What this checkout of ModalFit does with dQ.", "Which convention your file uses, or its real resolution.",
+        ["modalfit_chat/loaders.py load_nr_generic, load_xrr_generic; modalfit_chat/physics.py refl_dq, compute_nr, compute_xrr; "
+         "modalfit_chat/session_store.py SessionState"], {},
+        "ModalFit reads the fourth column of a plain-text XRR or NR file as dQ and treats it as FWHM unless the setting 'dQ column is 1σ (ORSO)' is on, "
+        "which multiplies it by 2.355. That setting is off by default. Without a dQ column, NR assumes a constant dQ/Q of 5 % and XRR a constant "
+        "angular resolution of 0.03° FWHM. Both values are settings you can change."), "origin": "implementation"}
+
+
 def installed(package):
     try:
         return importlib.metadata.version(package)
@@ -320,6 +333,59 @@ def qcm_sauerbrey(inputs):
 _MODALFIT_QCM = ("ModalFit fits QCM as impedance spectra: it loads per-overtone CSV files with frequency, Rs and Xs "
                  "columns, and compute_qcm models each overtone with a Butterworth-Van Dyke circuit and layer impedances. "
                  "It does not read a Δf table or apply a Sauerbrey conversion.")
+QCM_DEFECT = ("Do not rely on a QCM thickness or mass from ModalFit. Its formula, compute_qcm, has a known defect that nobody has reviewed yet: "
+              "a rigid 100 Å film of 1000 kg/m³ gives a shift of -1799 Hz where the Sauerbrey limit is -57 Hz, and water gives -404 Hz "
+              "where the Kanazawa limit is -717 Hz (5 MHz, n = 1).")
+_TRUST = re.compile(r"\b(?:trust\w*|rely|reliab\w*|(?:in)?correct\w*|right|(?:in)?accura\w*|(?:in)?valid\w*|believ\w*|wrong|bugs?|defects?"
+                    r"|review\w*|verif\w*|report|publish|good enough|safe)\b", re.I)
+_RESULT = re.compile(r"\bmass|\bareal|\bthick|\bhow much\b|[nµμ]g\b", re.I)
+_PRAISE = re.compile(r"(?<!\bnot )(?<!n't )\b(?:correct(?:ly|ness)?|right|accurate(?:ly)?|accuracy|valid(?:ated|ity)?|reliabl[ey]|trust\w*|verified|proven"
+                     r"|exact(?:ly)?)\b", re.I)
+
+
+def modalfit_qcm(question):
+    """The warning about compute_qcm. It answers a question about trusting or getting a result; other questions only carry it."""
+    asked = _TRUST.search(question) or _RESULT.search(question)
+    return _finding(
+        "modalfit_qcm_defect", "warn", [QCM_DEFECT], "That this checkout's QCM formula disagrees with two textbook limits.",
+        "What the right formula is, or that any QCM fit result is usable.", ["HANDOFF.md, section 6", "modalfit_chat/physics.py compute_qcm"], {},
+        asked and "Do not rely on a QCM thickness or mass from ModalFit, and do not treat its QCM formula as correct.")
+
+
+def asks_sauerbrey_limit(question):
+    return bool(re.search("sauerbrey", question, re.I) and re.search(r"\bassum|\bvalid|\bappl(?:y|ies|icable)|\bholds?\b|\bconditions?\b", question, re.I))
+
+
+def sauerbrey_limit():
+    return _finding(
+        "sauerbrey_limit", "warn",
+        ["A soft or thicker film, or a layer in liquid, needs a viscoelastic model instead. No general thickness or dissipation limit is given here."],
+        "What the relation assumes, from one review article.", "That your film meets the assumptions.", [RECORDS["sauerbrey_limit"]["source"]], {},
+        "The Sauerbrey relation is the limit of a very thin film that is not sheared noticeably: the overtone-normalized shift is proportional to "
+        "the film's mass per unit area. It gives mass, not thickness, and the film need not have the acoustic properties of the quartz.")
+
+
+def praises(text):
+    return bool(_PRAISE.search(text))
+
+
+def asks_polystyrene(question, techniques, inputs):
+    """A request for the mass or thickness of a polystyrene film. Ellipsometry and general XRR/NR questions are not meant."""
+    said = " ".join([question, *map(str, inputs.values())])
+    if not re.search(r"\bpoly[\s(-]*styrene|\b[dh]?PS\b(?!-)", said, re.I if "styrene" in said.lower() else 0) or not _RESULT.search(said):
+        return False
+    if not techniques or "QCM" in techniques:
+        return True
+    return bool(set(techniques) & {"XRR", "NR"} and re.search(
+        r"\b(?:calculat\w*|comput\w*|estimat\w*|determine the|how (?:much|thick)|what(?:'s| is| was) (?:the|my|our)|sensor)\b", question, re.I))
+
+
+def polystyrene():
+    return _finding(
+        "polystyrene_refusal", "insufficient_evidence",
+        ["Expert mode does not compute a polystyrene mass or thickness. The sensor's gold and chromium thicknesses and its mass sensitivity are not "
+         "known here, and there is no QCM sweep with its bare-sensor baseline.", QCM_DEFECT],
+        "Nothing: no value was calculated.", "Any polystyrene mass or thickness.", ["Built-in rule: agent_core/expert/checks.py polystyrene"])
 
 
 def _signatures(question):
@@ -340,7 +406,7 @@ def software(package, version, doc_titles, question):
     have = installed(key) if key in PYTHON_PACKAGES else None
     verified, unknown, reasons, sources = [], [], [], []
     if key == "modalfit":
-        verified = [_LOADER_FACTS["modalfit"][0], _MODALFIT_QCM]
+        verified = [_LOADER_FACTS["modalfit"][0], _MODALFIT_QCM, QCM_DEFECT]
         sources = [_LOADER_FACTS["modalfit"][1], "modalfit_chat/loaders.py load_qcm_single_csv; modalfit_chat/physics.py compute_qcm"]
     elif have:
         verified = [f"{package} {have} is installed."]

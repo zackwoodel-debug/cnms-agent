@@ -1,6 +1,7 @@
 """Write side of the document index: manifest -> text -> chunks -> embeddings.
 
 Only the operator's `python -m agent_core.expert index` uses this module."""
+import ast
 import datetime
 import hashlib
 import json
@@ -8,6 +9,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import textwrap
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -15,15 +17,17 @@ import numpy as np
 import yaml
 
 from .. import config
-from .corpus import APP_ID, embed_input
+from .corpus import APP_ID, OWN_CODE, embed_input, file_revision, norm
 from .ollama import Ollama, OllamaError
 
 CHUNK, OVERLAP = 1200, 150
 PIPELINE = "1"               # bump when extraction or chunking changes: forces a re-read
-SUFFIXES = {".pdf", ".md", ".txt", ".html", ".htm"}
+CODE = {".py", ".js", ".json"}
+SUFFIXES = {".pdf", ".md", ".txt", ".html", ".htm"} | CODE
 TECHNIQUES = {"XRR", "NR", "QCM", "SE", "SPR", "general"}
 REQUIRED = ("id", "file", "title", "source_type", "collection", "technique", "revision")
-OPTIONAL = ("manufacturer", "instrument_model", "software_package", "software_version", "url")
+OPTIONAL = ("manufacturer", "instrument_model", "software_package", "software_version", "url",
+            "accessed", "scope", "review_status", "parts")     # parts: the functions, headings or paragraphs to index
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY, root TEXT, fingerprint TEXT, meta TEXT);
@@ -49,11 +53,13 @@ def load_manifest(path, folder):
     for i, e in enumerate(entries):
         e = {k: v for k, v in e.items() if v not in (None, "")} if isinstance(e, dict) else {}
         name = e.get("id") or f"entry {i + 1}"
-        bad = [f"missing {k}" for k in REQUIRED if not e.get(k)]
+        own = norm(e.get("software_package", "")) == OWN_CODE       # no version of its own: the file's hash is recorded instead
+        bad = [f"missing {k}" for k in REQUIRED if not e.get(k) and not (own and k == "revision")]
         bad += [f"unknown field {k}" for k in e if k not in REQUIRED + OPTIONAL]
-        if isinstance(e.get("revision"), datetime.date):
-            e["revision"] = e["revision"].isoformat()
-        for k in ("technique", "instrument_model"):
+        for k in ("revision", "accessed"):
+            if isinstance(e.get(k), datetime.date):
+                e[k] = e[k].isoformat()
+        for k in ("technique", "instrument_model", "parts"):
             if k in e:
                 e[k] = e[k] if isinstance(e[k], list) else [e[k]]
         for k, v in e.items():
@@ -75,6 +81,8 @@ def load_manifest(path, folder):
                 bad.append("file must stay inside the indexed folder")
             elif target.suffix.lower() not in SUFFIXES:
                 bad.append(f"file type must be one of {sorted(SUFFIXES)}")
+            elif target.suffix.lower() in (".py", ".js") and not e.get("parts"):
+                bad.append("a code file needs parts: the functions to index")
         ids.add(e.get("id"))
         problems += [f"{name}: {b}" for b in bad]
         out.append(e)
@@ -199,9 +207,72 @@ def _html(path):
     return _sections(p.items), warn
 
 
-def extract(path):
+def _spans(kind, text):
+    """{name: (first line, last line)} of the functions and classes in code, or of the headings and bold titles in Markdown."""
+    lines, found = text.splitlines(), {}
+    if kind == ".py":
+        def walk(nodes, prefix=""):
+            for n in nodes:
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    found[prefix + n.name] = (min([n.lineno, *(d.lineno for d in n.decorator_list)]), n.end_lineno)
+                    if isinstance(n, ast.ClassDef):
+                        walk(n.body, prefix + n.name + ".")
+        walk(ast.parse(text).body)
+    elif kind == ".js":
+        for i, line in enumerate(lines, 1):
+            m = re.match(r"(?:async )?function (\w+)\(", line)
+            if m:
+                found[m[1]] = (i, next((j for j in range(i, len(lines) + 1) if lines[j - 1].startswith("}")), len(lines)))
+    else:
+        starts = [(i, m[1] or m[2]) for i, line in enumerate(lines, 1) if (m := re.match(r"#{1,6}\s+(\S.*?)\s*$|\*\*(.+)\*\*\s*$", line))]
+        for (i, name), (after, _) in zip(starts, starts[1:] + [(len(lines) + 1, "")]):      # never runs into the next title
+            found[name] = (i, after - 1)
+    return found
+
+
+def _numbered(path, names):
+    """Lines kept as they are, in pieces of at most CHUNK characters, each located by name and line numbers."""
+    text, warn = _decode(path)
+    lines = text.splitlines()
+    try:
+        spans = _spans(path.suffix.lower(), text) if names else {"": (1, len(lines))}
+    except SyntaxError as exc:
+        raise Unreadable(f"not valid Python: {exc}") from None
+    missing = [n for n in names or [""] if n not in spans]
+    if missing:
+        raise Unreadable(f"no part named {', '.join(missing)}")
+    out = []
+    for name in names or [""]:
+        first, last = spans[name]
+        while last > first and not lines[last - 1].strip():
+            last -= 1
+        while first <= last:
+            end, size = first, len(lines[first - 1])
+            while end < last and size + 1 + len(lines[end]) <= CHUNK:
+                size += 1 + len(lines[end])
+                end += 1
+            piece = textwrap.dedent("\n".join(lines[first - 1:end])).strip("\n")
+            piece = re.sub(r"\\u((?!d[89a-f])(?!00[0-9])[0-9a-f]{4})", lambda m: chr(int(m[1], 16)), piece, flags=re.I)      # labels such as \\u03c3
+            if piece.strip():
+                out.append((f"{name + ', ' if name else ''}lines {first}-{end}", piece))
+            first = end + 1
+    return out, warn
+
+
+def by_line(path, names):
+    return path.suffix.lower() in CODE or bool(names and path.suffix.lower() == ".md")
+
+
+def extract(path, names=None):
+    """names: only these functions, headings or paragraphs. A name the file does not have is an error."""
     kind = path.suffix.lower()
-    parts, warn = _pdf(path) if kind == ".pdf" else _html(path) if kind.startswith(".htm") else _text(path)
+    parts, warn = _numbered(path, names) if by_line(path, names) else _pdf(path) if kind == ".pdf" \
+        else _html(path) if kind.startswith(".htm") else _text(path)
+    if names and not by_line(path, names):
+        missing = [n for n in names if not any(n in where for where, _ in parts)]
+        if missing:
+            raise Unreadable(f"no part named {', '.join(missing)}")
+        parts = [p for p in parts if any(n in p[0] for n in names)]
     if not parts:
         raise Unreadable("no text found")
     return parts, warn
@@ -259,7 +330,8 @@ def index_folder(folder, manifest=None, index=None, client=None, rebuild=False, 
     listed = {(folder / e["file"]).resolve() for e in entries} | {manifest}
     report["unlisted"] = sorted(
         str(p.relative_to(folder)) for p in folder.rglob("*")
-        if p.is_file() and p.resolve() not in listed and not any(x.startswith(".") for x in p.relative_to(folder).parts))
+        if p.is_file() and p.resolve() not in listed and not any(x.startswith(".") for x in p.relative_to(folder).parts)
+    ) if manifest.parent == folder else []           # a list kept elsewhere picks a few files out of a bigger folder
 
     db = _open(Path(index or config.expert_index()).expanduser())
     try:
@@ -296,7 +368,8 @@ def _one(db, e, folder, known, report, log):
             report["unchanged"].append(sid)
             return
         log(f"reading {e['file']}")
-        parts, warn = extract(path)
+        parts, warn = extract(path, e.get("parts"))
+        e = {"revision": file_revision(path), **e}
     except (Unreadable, OSError) as exc:
         with db:
             _drop(db, sid)           # never keep answering from text the file no longer has
@@ -306,7 +379,9 @@ def _one(db, e, folder, known, report, log):
         _drop(db, sid)
         db.execute("INSERT INTO sources VALUES(?, ?, ?, ?)", (sid, str(folder), fp, json.dumps(e, ensure_ascii=False)))
         for locator, text in parts:
-            for piece in split(text):
+            lines = by_line(path, e.get("parts"))
+            locator = f"{e['file']}, {locator}" if lines else locator
+            for piece in [text] if lines else split(text):
                 cid = f"{sid}:{_sha(locator, piece)[:10]}"
                 body = f"{locator}\n{piece}"
                 cur = db.execute("INSERT OR IGNORE INTO chunks VALUES(NULL, ?, ?, ?, ?, ?)", (cid, sid, locator, piece, _sha(body)))

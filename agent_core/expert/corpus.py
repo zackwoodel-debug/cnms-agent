@@ -1,4 +1,5 @@
 """Read side of the document index: metadata filters, then hybrid search. Opens SQLite read-only."""
+import hashlib
 import json
 import math
 import re
@@ -10,6 +11,7 @@ import numpy as np
 from .. import config
 
 APP_ID = 0x434E4D53          # "CNMS": marks a file as our index
+OWN_CODE = "modalfit"        # sources with this software_package describe our program, not the technique
 MAX_HITS = 3                 # with more, qwen2.5:3b drifts to side topics; raise it for a larger model
 MAX_PROMPT_CHARS = 6000
 MIN_COVERAGE = 0.35          # share of the question's (rarity-weighted) words a chunk must contain
@@ -23,6 +25,10 @@ while who why will with would you your""".split())
 
 def norm(s):
     return re.sub(r"[\W_]", "", str(s).lower())
+
+
+def file_revision(path):
+    return "sha256 " + hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
 def embed_input(model, kind, text):
@@ -54,10 +60,21 @@ class Corpus:
             raise ValueError(f"{path} is not an Expert index.")
         # one snapshot for the metadata filter and the text, so a re-index in between cannot mix them
         self.db.execute("BEGIN")
-        self.sources = [json.loads(m) for m, in self.db.execute("SELECT meta FROM sources ORDER BY id")]
+        rows = self.db.execute("SELECT meta, root FROM sources ORDER BY id").fetchall()
+        self.sources = [json.loads(m) for m, _ in rows]
+        self.paths = {s["id"]: Path(root) / s["file"] for s, (_, root) in zip(self.sources, rows)}
 
     def close(self):
         self.db.close()
+
+    def changed(self, source_id):
+        """The name of a hashed file that is no longer the one that was indexed, or None."""
+        s = next(s for s in self.sources if s["id"] == source_id)
+        try:
+            same = not s["revision"].startswith("sha256 ") or file_revision(self.paths[source_id]) == s["revision"]
+        except OSError:
+            same = False
+        return None if same else s["file"]
 
     def _match(self, phrase, source_ids):
         marks = ",".join("?" * len(source_ids))

@@ -1,0 +1,127 @@
+# ModalFit's own code and notes for Expert mode. Only the parts named here are indexed, as text; nothing is run.
+#
+#   python -m agent_core.expert index . --manifest modalfit_chat/expert_manifest.yaml      # from the project folder
+#
+# These sources answer questions that name ModalFit, and their answers are marked "ModalFit implementation".
+# No revision is given: the index records each file's hash and says so when the file has changed since.
+# Leave out: ops.py, scans and other data, credentials, model files, indexes, and the Security notes in HANDOFF.md.
+sources:
+  # ── XRR and NR ──
+  - id: modalfit-xrr-model
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: XRR forward model"
+    source_type: code
+    collection: literature
+    technique: XRR
+    software_package: ModalFit
+    parts: [compute_xrr]
+  - id: modalfit-nr-model
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: NR forward model"
+    source_type: code
+    collection: literature
+    technique: NR
+    software_package: ModalFit
+    parts: [compute_nr]
+  - id: modalfit-reflectometry-model
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: what XRR and NR share (layers, resolution, residuals)"
+    source_type: code
+    collection: literature
+    technique: [XRR, NR]
+    software_package: ModalFit
+    parts: [_get_sld, _get_molecular, _make_xrr_slab, _make_xrr_boundary, unpack_refl, refl_dq, dq_from_dtheta,
+            _compute_reflectometry, refl_residuals, _data_slope, refl_sigma_Q]
+  - id: modalfit-xrr-loaders
+    file: modalfit_chat/loaders.py
+    title: "ModalFit code: XRR file loaders"
+    source_type: code
+    collection: literature
+    technique: XRR
+    software_package: ModalFit
+    parts: [_rigaku_frame, load_xrr_rigaku, load_xrr_rasx, load_xrr_generic]
+  - id: modalfit-nr-loader
+    file: modalfit_chat/loaders.py
+    title: "ModalFit code: NR file loader"
+    source_type: code
+    collection: literature
+    technique: NR
+    software_package: ModalFit
+    parts: [load_nr_generic]
+  - id: modalfit-example-model
+    file: examples/oxide_on_silicon.json
+    title: "ModalFit example: oxide on silicon slab model (start values, not results)"
+    source_type: example
+    collection: literature
+    technique: XRR
+    software_package: ModalFit
+  - id: modalfit-notes-thickness
+    file: HANDOFF.md
+    title: "ModalFit notes: what a fitted thickness tells you"
+    source_type: project_notes
+    collection: literature
+    technique: XRR
+    software_package: ModalFit
+    parts: ["What a fitted thickness does and does not tell you"]
+
+  # ── QCM ──
+  - id: modalfit-qcm-model
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: QCM formula (known defect)"
+    source_type: code
+    collection: literature
+    technique: QCM
+    software_package: ModalFit
+    review_status: "known defect, unreviewed"
+    parts: [_qcm_substrate_params, _qcm_ambient_params, _voigt_layer_impedance, compute_qcm, qcm_curve, qcm_fit_mask]
+  - id: modalfit-notes-qcm-defect
+    file: HANDOFF.md
+    title: "ModalFit notes: the QCM curves are wrong"
+    source_type: project_notes
+    collection: literature
+    technique: QCM
+    software_package: ModalFit
+    review_status: "known defect, unreviewed"
+    parts: ["QCM curves are wrong. Do not use a QCM thickness or mass from ModalFit yet"]
+  - id: modalfit-qcm-loaders
+    file: modalfit_chat/loaders.py
+    title: "ModalFit code: QCM file loaders"
+    source_type: code
+    collection: literature
+    technique: QCM
+    software_package: ModalFit
+    parts: [load_qcm_imes_folder, load_qcm_single_csv]
+
+  # ── all techniques ──
+  - id: modalfit-parameters
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: parameter definitions and bounds"
+    source_type: code
+    collection: literature
+    technique: [XRR, NR, QCM]
+    software_package: ModalFit
+    parts: [ParamSpec, _material_sld_wins, _sld_bounds, _boundary_params, extract_params]
+  - id: modalfit-fitting
+    file: modalfit_chat/physics.py
+    title: "ModalFit code: fitting"
+    source_type: code
+    collection: literature
+    technique: [XRR, NR, QCM]
+    software_package: ModalFit
+    parts: [_weights, reduced_chi2, FitEngine.residuals, FitEngine._scan_points, FitEngine._find_start, FitEngine.run, FitEngine._finalise]
+  - id: modalfit-defaults
+    file: modalfit_chat/session_store.py
+    title: "ModalFit code: default settings"
+    source_type: code
+    collection: literature
+    technique: [XRR, NR, QCM]
+    software_package: ModalFit
+    parts: [SessionState]
+  - id: modalfit-settings-help
+    file: modalfit_chat/static/js/app.js
+    title: "ModalFit page: settings and their help text"
+    source_type: code
+    collection: literature
+    technique: [XRR, NR, QCM]
+    software_package: ModalFit
+    parts: [renderSettingsPanel]

@@ -4,7 +4,7 @@ window.Expert = (() => {
   "use strict";
   const STATES = { answered: "Answered", abstained: "No supported answer", blocked: "Answer blocked" };
   const STATUS = { pass: "Pass", warn: "Warning", fail: "Fail", insufficient_evidence: "Insufficient evidence" };
-  const ORIGIN = { literature: "Literature", checker: "Checker reference", check: "Built-in check" };
+  const ORIGIN = { literature: "Technique reference", implementation: "ModalFit implementation", checker: "Checker reference", check: "Built-in check" };
 
   function el(tag, cls, ...kids) {
     const n = document.createElement(tag);
@@ -16,7 +16,7 @@ window.Expert = (() => {
 
   function source(c) {
     const about = [c.software_package && `${c.software_package} ${c.software_version || ""}`.trim(),
-                   ...(c.instrument_model || []), `revision ${c.revision}`, c.locator, c.url].filter(Boolean).join(" · ");
+                   ...(c.instrument_model || []), `revision ${c.revision}`, c.locator, c.review_status, c.url].filter(Boolean).join(" · ");
     return el("details", "expert-source",
       el("summary", "", c.n ? `[${c.n}] ` : "", el("b", "", c.title), " ", el("span", "", about)),
       el("blockquote", "", c.text));

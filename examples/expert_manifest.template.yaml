@@ -2,7 +2,7 @@
 # Files in the folder that are not listed here are reported and NOT indexed.
 #
 # Required: id, file, title, source_type, collection, technique, revision
-# Optional: manufacturer, instrument_model, software_package, software_version, url
+# Optional: manufacturer, instrument_model, software_package, software_version, url, accessed, scope, review_status, parts
 #
 #   id          stable: citations use it, so do not reuse or rename it
 #   file        path relative to this manifest's folder (.pdf .md .txt .html .htm)
@@ -12,6 +12,9 @@
 #   revision    printed revision or publication date. Quote it.
 #   software_version  QUOTE IT: unquoted 6.50 becomes the number 6.5
 #   instrument_model  exact model (or a [list] if the document names several)
+#   accessed, scope   when you saved it, and what it does and does not cover
+#   review_status     shown as a warning on every statement that cites the source
+#   parts       index only these headings (.html, .md) or functions (.py, .js)
 #
 # Every entry below is a placeholder. Replace them; none of these files ship.
 sources:

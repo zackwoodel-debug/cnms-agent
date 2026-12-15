@@ -15,7 +15,7 @@ ALLOW=(.gitignore README.md HANDOFF.md config.yaml setup.sh requirements-agent.t
        agent_core/*.py agent_core/expert/*.py agent_core/expert/view.js
        examples/expert_manifest.template.yaml examples/expert_demo examples/oxide_on_silicon.json
        modalfit_chat/*.py modalfit_chat/sample_notes.json modalfit_chat/README.md modalfit_chat/requirements.txt modalfit_chat/static modalfit_chat/substrates
-       modalfit_chat/templates/index.default.html
+       modalfit_chat/templates/index.default.html modalfit_chat/expert_manifest.yaml
        multimules/requirements-multimules.txt multimules/imes_libs/__init__.py multimules/imes_libs/nanovna.py
        multimules/imes_libs/filexfer.py
        tests/test_agent.py tests/test_expert.py tests/accept_xrr.py web

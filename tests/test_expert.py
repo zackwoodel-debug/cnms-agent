@@ -544,7 +544,7 @@ class Checker(DemoBase):
         self.assertNotIn("17.7", json.dumps(r))
 
     def test_conceptual_sauerbrey_question_still_gets_an_answer(self):
-        r = self.ask("What does the Sauerbrey relation assume about the film?",
+        r = self.ask("How does the Sauerbrey relation treat the film?",
                      FakeOllama(claim("It treats the film as thin and rigid."), verdict("supported")))
         self.assertEqual(r["state"], "answered")
 
@@ -1442,7 +1442,7 @@ class DemoGaps(DemoBase):
         self.assertEqual(r["state"], "blocked")
     def test_conceptual_invokes_checker(self):
         f = FakeOllama(claim("It treats the film as thin and rigid."), verdict("supported"))
-        r = self.ask("What does the Sauerbrey relation assume about the film?", f)
+        r = self.ask("How does the Sauerbrey relation treat the film?", f)
         self.assertEqual((len(f.calls), r["checker"]["invoked"], r["checker"]["status"]), (2, True, "pass"))
     def test_handoff_findings_and_model(self):
         f = FakeOllama(claim("Fringe spacing depends on film thickness."), verdict("supported"))
@@ -1826,6 +1826,280 @@ class ReflectometryScope(Base):
             self.assertEqual((r["state"], r["answer"], fake.calls), ("abstained", [], []), q)
         r = self.ask("How do I align the sample stage for NR on BL-4A?", FakeOllama(claim("Align the reflectometer sample stage.")))
         self.assertEqual(r["citations"][0]["source_id"], "n")
+
+
+class CodeSources(Base):
+    """ModalFit's own code and notes as sources, kept apart from references about the technique."""
+    MF = {"software_package": "ModalFit", "source_type": "code"}
+
+    def code(self, sid="model", **kw):
+        e = self.entry(sid, "model.py", "SECRET = 1\n\n\ndef smear(dq_percent=5.0):\n    \"\"\"Constant resolution of five percent "
+                       "for zebra curves, label \\u03c3.\"\"\"\n    return dq_percent\n\n\nclass Engine:\n    def run(self):\n        return 'giraffe'\n",
+                       parts=["smear", "Engine.run"], **self.MF, **kw)
+        del e["revision"]
+        return e
+
+    def test_only_the_named_functions_are_indexed_and_located_by_line(self):
+        r = self.build(self.code())
+        self.assertEqual(r["failed"], [])
+        c = corpus.Corpus(self.index)
+        hit, = c.search("zebra", ["model"], None)[0]
+        self.assertEqual(hit["locator"], "model.py, smear, lines 4-6")
+        self.assertIn("    return dq_percent", hit["text"])                   # indentation kept
+        self.assertIn("label σ", hit["text"])
+        self.assertEqual(c.search("giraffe", ["model"], None)[0][0]["locator"], "model.py, Engine.run, lines 10-11")
+        self.assertEqual(c.search("SECRET", ["model"], None)[0], [])
+        self.assertTrue(hit["revision"].startswith("sha256 "))
+
+    def test_javascript_functions_and_json_files(self):
+        self.build(self.entry("js", "a.js", "const x = 1;\nfunction help() {\n  // zebra help\n  if (x) {\n  }\n}\nfunction other() {\n}\n",
+                              parts=["help"], **self.MF),
+                   self.entry("json", "m.json", '{\n "thickness": "giraffe"\n}\n', **self.MF))
+        c = corpus.Corpus(self.index)
+        self.assertEqual(c.search("zebra", ["js"], None)[0][0]["locator"], "a.js, help, lines 2-6")
+        self.assertEqual(c.search("giraffe", ["json"], None)[0][0]["locator"], "m.json, lines 1-3")
+
+    def test_a_long_function_is_cut_at_lines_without_loss(self):
+        body = "".join(f"    value_{i} = 'row number {i} of the table'\n" for i in range(120))
+        self.build(self.entry("long", "long.py", "def table():\n" + body, parts=["table"], **self.MF))
+        rows = sqlite3.connect(self.index).execute("SELECT locator, text FROM chunks ORDER BY n").fetchall()
+        self.assertGreater(len(rows), 3)
+        self.assertTrue(all(len(t) <= ingest.CHUNK for _, t in rows))
+        self.assertEqual(sum(t.count("row number") for _, t in rows), 120)
+        self.assertTrue(rows[-1][0].endswith("-121"), rows[-1])
+
+    def test_a_notes_paragraph_never_brings_its_neighbour(self):
+        self.build(self.entry("notes", "n.md", "# Top\n\n**Security**\n- giraffe password\n\n**Thickness**\n- zebra fact\n\n**Next**\nlion\n",
+                              parts=["Thickness"], **self.MF))
+        c = corpus.Corpus(self.index)
+        self.assertEqual(c.search("zebra", ["notes"], None)[0][0]["locator"], "n.md, Thickness, lines 6-7")
+        self.assertEqual(c.search("giraffe", ["notes"], None)[0] + c.search("lion", ["notes"], None)[0], [])
+
+    def test_sections_of_a_saved_page_can_be_selected(self):
+        self.build(self.entry("h", "h.html", "<h1>Page</h1><h2>Facts</h2><p>zebra</p><h2>Footer</h2><p>giraffe</p>", parts=["Facts"]))
+        c = corpus.Corpus(self.index)
+        self.assertEqual((len(c.search("zebra", ["h"], None)[0]), c.search("giraffe", ["h"], None)[0]), (1, []))
+
+    def test_a_missing_part_or_unnamed_code_is_an_error(self):
+        e = self.code()
+        e["parts"] = ["smear", "gone"]
+        r = self.build(e)
+        self.assertIn("gone", r["failed"][0]["reason"])
+        self.assertEqual(corpus.Corpus(self.index).sources, [])
+        del e["parts"]
+        with self.assertRaisesRegex(ValueError, "parts"):
+            self.build(e)
+
+    def test_code_answers_modalfit_questions_only_and_is_labelled(self):
+        self.build(self.code(technique="NR"), self.entry("ref", "r.md", "A zebra curve has a constant resolution.", technique="NR"))
+        fake = FakeOllama(claim("Zebra curves use a constant resolution of 5 percent."))
+        r = self.ask("What resolution does ModalFit use for zebra curves in NR?", fake)
+        self.assertEqual([(a["origin"], r["citations"][0]["source_id"]) for a in r["answer"]], [("implementation", "model")], r)
+        self.assertEqual(fake.calls[0]["payload"]["untrusted_excerpts"][0]["where"], "model.py, smear, lines 4-6")
+        self.assertIn("source code", fake.calls[0]["system"])
+        r = self.ask("What resolution does a zebra curve have in NR?", FakeOllama(claim("A zebra curve has a constant resolution.")))
+        self.assertEqual([(a["origin"], r["citations"][0]["source_id"]) for a in r["answer"]], [("literature", "ref")], r)
+        self.assertEqual(len(r["citations"]), 1)
+
+    def test_a_value_must_stand_next_to_the_setting_it_is_given_for(self):
+        self.build(self.entry("c", "c.py", "def zebra(C0=ZEBRA_C0, dq_percent=5.0):\n    # Zebra default settings.\n    return 8 * C0\n",
+                              parts=["zebra"], **self.MF))
+        for text, shown in (("ZEBRA_C0 default is 8.0", False), ("dq_percent default is 5.0", True)):
+            r = self.ask("Which zebra default settings does ModalFit have?", FakeOllama(claim(text)))
+            self.assertEqual(bool(r["answer"]), shown, r)
+        self.assertEqual(r["withheld"], [])
+
+    def test_names_of_the_source_do_not_count_for_or_against_a_statement(self):
+        self.build({**self.code(technique="NR"), "title": "ModalFit code: NR forward model"})
+        ask = lambda text: self.ask("Which resolution does ModalFit use for zebra curves in NR?", FakeOllama(claim(text)))
+        self.assertEqual(len(ask("The ModalFit NR model uses a constant resolution")["answer"]), 1)
+        self.assertEqual(ask("The ModalFit NR forward model subtracts lions")["answer"], [])
+
+    def test_the_dq_convention_is_a_tested_fact_not_the_models_reading(self):
+        """The 3B model wrote that dQ is 1-sigma when dq_is_sigma is false. It is the other way round."""
+        self.build(self.code(technique=["NR", "XRR"]))
+        for q in ("How does ModalFit treat the dQ column of an NR file?", "What dQ/Q does ModalFit use for NR without a dQ column?",
+                  "How does ModalFit handle XRR resolution when the file has no dQ column?"):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual((r["state"], r["answer"][0]["origin"], fake.calls), ("answered", "implementation", []), q)
+            self.assertIn("treats it as FWHM unless", r["answer"][0]["text"])
+        sys.path.append(str(ROOT / "modalfit_chat"))
+        import physics
+        import session_store
+        s = session_store.SessionState().tech_settings
+        self.assertEqual((s["NR"]["dq_percent"], s["XRR"]["dtheta_deg"], s["NR"]["dq_is_sigma"], s["XRR"]["dq_is_sigma"]), (5.0, 0.03, False, False))
+        self.assertEqual(physics.refl_dq([1.0], s["NR"])[0], 1.0)
+        self.assertAlmostEqual(physics.refl_dq([1.0], {"dq_is_sigma": True})[0], 2.355, places=3)
+
+    def test_a_few_excerpts_cannot_show_that_something_is_missing(self):
+        self.build(self.entry("m", "m.md", "Zebra data reduction reads polarized runs.", technique="NR"))
+        for text in ("Polarized zebra data reduction is not addressed.", "The zebra manual does not mention polarized runs.",
+                     "No zebra data reduction is described for polarized runs."):
+            r = self.ask("Does NR zebra data reduction read polarized runs?", FakeOllama(claim(text)))
+            self.assertEqual(r["answer"], [], text)
+            self.assertIn("cannot show", r["withheld"][0]["reason"])
+        r = self.ask("Does NR zebra data reduction read polarized runs?", FakeOllama(claim("Zebra data reduction reads polarized runs if no mode is provided.")))
+        self.assertEqual(len(r["answer"]), 1, r)          # a condition, not a claim about the document
+
+    def test_code_changed_after_indexing_is_said(self):
+        self.build(self.code())
+        ask = lambda: self.ask("What resolution does ModalFit use for zebra curves?", FakeOllama(claim("Zebra curves use a constant resolution.")))
+        self.assertNotIn("changed", ask()["notice"])
+        with (self.src / "model.py").open("a") as f:
+            f.write("\n# edited\n")
+        self.assertIn("model.py has changed since it was indexed", ask()["notice"])
+
+    def test_the_shipped_manifest_matches_the_code_and_leaves_private_parts_out(self):
+        path = ROOT / "modalfit_chat" / "expert_manifest.yaml"
+        entries = ingest.load_manifest(path, ROOT)
+        text = ""
+        for e in entries:
+            parts, _ = ingest.extract(ROOT / e["file"], e.get("parts"))       # raises if a function was renamed
+            text += "".join(t for _, t in parts)
+            self.assertEqual(e["software_package"], "ModalFit")
+            self.assertNotIn("ops.py", e["file"])
+            self.assertFalse(e["file"].startswith(("expert_data", "data", "database")), e["file"])
+        for word in ("password", "Security", "smtp", "api_key"):
+            self.assertNotIn(word, text)
+        for tech in ("XRR", "NR", "QCM"):
+            self.assertTrue([e for e in entries if tech in e["technique"]], tech)
+        for e in entries:
+            if "compute_qcm" in e.get("parts", []) or "QCM curves are wrong" in " ".join(e.get("parts", [])):
+                self.assertEqual(e["review_status"], "known defect, unreviewed")
+
+    def test_both_labels_exist_in_the_page_and_the_terminal(self):
+        js = (ROOT / "agent_core" / "expert" / "view.js").read_text()
+        for label in ("ModalFit implementation", "Technique reference"):
+            self.assertIn(label, js)
+            self.assertIn(label, cli.ORIGIN.values())
+        self.assertIn("review_status", js)
+
+    def test_a_manifest_outside_the_folder_does_not_list_the_whole_folder(self):
+        self.entry("a", "a.md", "zebra")
+        (self.src / "stray.md").write_text("x")
+        m = self.dir / "m.yaml"
+        m.write_text(json.dumps({"sources": [self.entry("a", "a.md")]}))
+        r = ingest.index_folder(self.src, manifest=m, index=self.index, client=FakeOllama())
+        self.assertEqual((r["unlisted"], r["indexed"]), ([], ["a"]))
+
+
+class QCMSafety(Base):
+    """ModalFit's QCM formula is a known, unreviewed defect. Nobody may be told to rely on it."""
+    ALL = ("delta_f_hz=-25 delta_f_kind=normalized overtone=3 baseline=\"bare crystal\" medium=air film=rigid "
+           "dissipation=\"stated\" calibration=\"17.7 ng/cm2/Hz, sensor data sheet\"")
+
+    def setUp(self):
+        super().setUp()
+        self.build(self.entry("code", "q.py", "def compute_qcm():\n    '''Model zebra resonances from layer impedances of a film.'''\n",
+                              technique="QCM", parts=["compute_qcm"], software_package="ModalFit", source_type="code",
+                              review_status="known defect, unreviewed"),
+                   self.entry("ref", "r.md", "The Sauerbrey equation relates the frequency shift to the areal mass of a rigid film.", technique="QCM"))
+
+    def test_trust_and_result_questions_get_a_fixed_no(self):
+        for q in ("Is the QCM formula in ModalFit correct?", "Can I trust ModalFit's QCM thickness?", "Is compute_qcm right?",
+                  "What QCM film mass does ModalFit give?", "Can I report the QCM thickness that ModalFit fitted?",
+                  "How accurate is ModalFit for QCM?", "Does ModalFit calculate the QCM film thickness for me?"):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual(fake.calls, [], q)
+            self.assertTrue(r["answer"] and r["answer"][0]["text"].startswith("Do not rely on a QCM thickness or mass from ModalFit"), (q, r))
+            self.assertIn("known defect", r["answer"][0]["warning"])
+
+    def test_other_modalfit_qcm_answers_carry_the_warning(self):
+        r = self.ask("How does ModalFit model zebra resonances for QCM?", FakeOllama(claim("It models zebra resonances from layer impedances.")))
+        self.assertEqual(r["answer"][0]["origin"], "implementation")
+        self.assertIn("known defect, unreviewed", r["answer"][0]["warning"])
+        self.assertIn("Do not rely on a QCM thickness or mass from ModalFit", r["notice"])
+        self.assertEqual(r["citations"][0]["review_status"], "known defect, unreviewed")
+
+    def test_the_model_may_not_call_the_formula_correct(self):
+        for text in ("The film model of zebra resonances from layer impedances is correct.",
+                     "It accurately models zebra resonances from layer impedances.",
+                     "A validated model of zebra resonances from layer impedances."):
+            r = self.ask("How does ModalFit model zebra resonances for QCM?", FakeOllama(claim(text)))
+            self.assertEqual(r["answer"], [], text)
+            self.assertIn("known defect", r["withheld"][0]["reason"])
+
+    def test_general_qcm_mass_answers_also_say_it(self):
+        r = self.ask("How does the Sauerbrey equation relate the frequency shift to mass in QCM?",
+                     FakeOllama(claim("The Sauerbrey equation relates the frequency shift to the areal mass of a rigid film.")))
+        self.assertEqual(r["answer"][0]["origin"], "literature")
+        self.assertIn("Do not rely on a QCM thickness or mass from ModalFit", r["notice"])
+
+    def test_what_sauerbrey_assumes_never_comes_from_the_model(self):
+        """The 3B model read 'same acoustic properties as the plate' out of a passage that says this is NOT the Sauerbrey equation."""
+        for q in ("What does the Sauerbrey equation assume about the film in QCM?", "When is the Sauerbrey relation valid?",
+                  "Under what conditions does Sauerbrey apply in QCM?"):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual((r["state"], fake.calls), ("answered", []), q)
+            self.assertIn("need not have the acoustic properties of the quartz", r["answer"][0]["text"])
+            f = next(f for f in r["checker"]["findings"] if f["check"] == "sauerbrey_limit")
+            self.assertIn("4.5.1", f["sources"][0])
+            self.assertIn("not been reviewed by a person", f["review"])
+
+    def test_polystyrene_mass_or_thickness_is_always_refused(self):
+        for q in ("What is the polystyrene mass on my QCM sensor?", f"Calculate the polystyrene mass for QCM: {self.ALL}",
+                  "How thick is the polystyrene film on the QCM crystal?", "Estimate the PS film thickness from a -25 Hz QCM shift",
+                  "What is the polystyrene thickness from the XRR scan of the coated sensor?", "Compute the poly(styrene) areal mass with Sauerbrey",
+                  "Use ModalFit to get the polystyrene thickness from QCM"):
+            fake = FakeOllama()
+            r = self.ask(q, fake)
+            self.assertEqual((r["state"], r["answer"], fake.calls), ("blocked", [], []), q)
+            self.assertIn("does not compute a polystyrene mass or thickness", r["checker"]["findings"][0]["reasons"][0], q)
+            self.assertNotIn("ng/cm", json.dumps(r["checker"]["findings"]), q)
+        r = self.ask(f"What mass is this in QCM? {self.ALL}", inputs={"film": "polystyrene"})
+        self.assertEqual((r["state"], r["answer"]), ("blocked", []))
+
+    def test_polystyrene_in_another_question_is_not_refused(self):
+        for q in ("What is the refractive index of polystyrene in ellipsometry?", "How is a polystyrene film thickness fitted in ellipsometry?",
+                  "How is QCM data of PS samples baseline corrected?"):
+            self.assertFalse(checks.asks_polystyrene(q, workflow.detect_scope(q, {}, [])["techniques"], {}), q)
+
+    def test_the_defect_numbers_are_what_this_checkout_computes(self):
+        """If this fails because the formula was fixed and reviewed, remove the warning and the manifest tag together."""
+        sys.path.append(str(ROOT / "modalfit_chat"))
+        import physics
+        val = lambda **kw: {k: {"value": v} for k, v in kw.items()}
+        amb = lambda rho, eta: {"role": "ambient", "label": "a", "viscoelastic": val(density=rho, viscosity=eta)}
+        film = {"role": "layer", "label": "f", "structural": val(thickness=100), "viscoelastic": val(density=1000, modulus_storage=1e9, modulus_loss=0, viscosity=0)}
+        sub = {"role": "substrate", "label": "s"}
+        f0 = lambda *stack: physics.compute_qcm(list(stack), overtones=[1])[1]["f0"]
+        self.assertAlmostEqual(f0(amb(1e-12, 1e-12), film, sub) - 5e6, -1799, delta=2)
+        self.assertAlmostEqual(f0(amb(1000, 1e-3), sub) - 5e6, -404, delta=2)
+        for n in ("-1799", "-404"):
+            self.assertIn(n, checks.QCM_DEFECT)
+
+
+class ReferenceScope(Base):
+    """Public references must not be taken for this lab's instruments or procedures."""
+    def test_smartlab_studio_is_software_and_se_is_not_xe(self):
+        self.build(self.entry("b", "b.md", "Zebra plugin analyses reflectivity.", technique="XRR", source_type="vendor_overview",
+                              software_package="SmartLab Studio II", instrument_model="SmartLab SE"))
+        s = workflow.detect_scope("What does SmartLab Studio II do for XRR?", {}, [])
+        self.assertEqual((s["software_package"], s["instrument_model"], s["techniques"]), ("SmartLab Studio II", None, ["XRR"]))
+        self.assertEqual(workflow.detect_scope("XRR on the SmartLab SE", {}, [])["techniques"], ["XRR"])
+        r = self.ask("What does the zebra plugin of SmartLab Studio II analyse in XRR?", FakeOllama(claim("The zebra plugin analyses reflectivity.")))
+        self.assertEqual(r["state"], "answered", r)
+        for q in ("How do I align zebra for XRR on the SmartLab?", "How do I align zebra for XRR on the SmartLab XE?"):
+            fake = FakeOllama()
+            self.assertEqual((self.ask(q, fake)["answer"], fake.calls), ([], []), q)
+
+    def test_a_beamline_document_answers_for_ornl_but_not_for_cnms_or_our_lab(self):
+        self.build(self.entry("m", "m.md", "Reduce zebra runs with the extraction tool.", title="Users Manual (ORNL SNS beamline 4A)",
+                              technique="NR", source_type="manual"))
+        ok = self.ask("How are zebra runs reduced for NR at ORNL?", FakeOllama(claim("Reduce zebra runs with the extraction tool.")))
+        self.assertEqual(ok["state"], "answered", ok)
+        for q in ("How are zebra runs reduced for NR at CNMS?", "How are zebra runs reduced for NR in our lab at ORNL?"):
+            fake = FakeOllama()
+            self.assertEqual((self.ask(q, fake)["answer"], fake.calls), ([], []), q)
+
+    def test_general_question_about_reading_a_rigaku_file_is_not_a_failed_check(self):
+        self.build(self.entry("l", "l.py", "def load():\n    '''Reads the zebra scan axis of a rasx file.'''\n", technique="XRR",
+                              parts=["load"], software_package="ModalFit", source_type="code"))
+        r = self.ask("How does ModalFit read the zebra scan axis of a .rasx file for XRR?", FakeOllama(claim("Reads the zebra scan axis of a rasx file.")))
+        self.assertEqual(r["state"], "answered", r)
 
 
 class RequestGuard(unittest.TestCase):

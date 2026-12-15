@@ -14,6 +14,10 @@ from . import web, workflow
 from .corpus import Corpus
 
 
+ORIGIN = {"literature": "Technique reference", "implementation": "ModalFit implementation", "checker": "Checker reference",
+          "check": "Built-in check"}           # the same labels as view.js
+
+
 def say(text, **kw):
     """Print without control characters: titles and excerpts come from documents, and could drive the terminal."""
     print(re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", str(text)), **kw)
@@ -41,7 +45,7 @@ def show(r):
     say(f"\n[{r['state'].upper()}] {r['notice']}".rstrip())
     for s in r["answer"]:
         marks = "".join(f"[{n}]" for n in s["citations"])
-        say(f"- {s['text']} {marks} ({s['origin']})")
+        say(f"- {s['text']} {marks} ({ORIGIN[s['origin']]})")
         if s["warning"]:
             say(f"    WARNING {s['warning']}")
     for w in r["withheld"]:
@@ -49,7 +53,8 @@ def show(r):
     if r["citations"]:
         say("\nSources")
     for c in r["citations"]:
-        about = [*c.get("instrument_model", []), f"{c.get('software_package', '')} {c.get('software_version', '')}".strip()]
+        about = [*c.get("instrument_model", []), f"{c.get('software_package', '')} {c.get('software_version', '')}".strip(),
+                 c.get("review_status")]
         say(f"[{c['n']}] {c['title']}, revision {c['revision']}, {c['locator']}" + "".join(f", {x}" for x in about if x))
         say("      " + " ".join(c["text"].split())[:300])
     if r["background"]:
@@ -98,7 +103,8 @@ def sources(a):
     for s in Corpus(a.index).sources:
         say(" | ".join([s["id"], s["collection"], ",".join(s["technique"]), s["title"], f"revision {s['revision']}",
                           *s.get("instrument_model", []),
-                          f"{s.get('software_package', '')} {s.get('software_version', '')}".strip()]).rstrip(" |"))
+                          f"{s.get('software_package', '')} {s.get('software_version', '')}".strip(),
+                          s.get("review_status", "")]).rstrip(" |"))
     return 0
 
 
