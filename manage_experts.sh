@@ -25,8 +25,13 @@ status() {
   return $bad
 }
 
+pg_on() { [ -n "${PGDATA:-}" ] && [ -x "${PG_BIN:-}/pg_ctl" ]; }   # the VM runs its own Postgres; the Mac uses Homebrew's
+
 case "${1:-status}" in
   start)
+    if pg_on && ! "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null; then
+      "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/server.log" -w start >/dev/null && echo "postgres: started"
+    fi
     for s in $SERVICES; do
       if alive "$s"; then echo "$s: already running"; continue; fi
       if up "$s"; then echo "$s: port $(port "$s") is used by another program, not starting"; continue; fi
@@ -39,7 +44,8 @@ case "${1:-status}" in
     for s in $SERVICES; do
       if alive "$s"; then kill "$(cat "$RUN/$s.pid")" && echo "$s: stopped"; else echo "$s: not running"; fi
       rm -f "$RUN/$s.pid"
-    done ;;
+    done
+    if pg_on; then "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast stop >/dev/null && echo "postgres: stopped"; fi ;;
   status) status ;;
   *) echo "usage: $0 start|stop|status"; exit 2 ;;
 esac

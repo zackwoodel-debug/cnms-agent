@@ -1,0 +1,38 @@
+# cnms-agent settings. Environment variables of the same meaning win
+# (NANOVNA_PORT, NANOVNA_CAL, MODALFIT_MATERIALS_DB, MULES_DATA_ROOT, CNMS_EXPERT_INDEX).
+
+llm:
+  base_url: http://localhost:8051/v1
+  model: nemotron-3.5-super-vl-120b-nvfp4
+  allowed_models: [nemotron-3.5-super-vl-120b-nvfp4, qwen2.5-coder:3b, qwen2.5:3b, llama3.2:3b, qwen2.5:14b, qwen2.5:14b-8k, gpt-oss:20b-8k]
+  # make qwen2.5:14b-8k once with: printf "FROM qwen2.5:14b\nPARAMETER num_ctx 8192\n" > Modelfile && ollama create qwen2.5:14b-8k -f Modelfile
+  temperature: 0.2
+  max_tool_rounds: 4
+  max_history: 12          # chat turns sent to the model
+  tool_result_chars: 2500  # tool output is truncated to this before the LLM sees it
+  max_tokens: 4000         # Nemotron is a reasoning model: part of this goes to thinking (700 cut answers off)
+
+expert:                    # Expert mode: cited answers from your own documents
+  embed_model: nomic-embed-text   # local Ollama embedding model; re-run the index command after changing it
+  min_similarity: 0.6      # cosine floor for a meaning-only match; a starting value, not tuned on real papers
+  # Approved server for Expert answers (blank = this computer only). Search always stays on this computer.
+  # Set only after the group approves sending questions and document excerpts to that server.
+  chat_base_url: http://localhost:8051/v1
+  chat_model: nemotron-3.5-super-vl-120b-nvfp4
+  ollama_url: http://localhost:11434   # no Ollama on the VM yet: search falls back to exact words, labelled
+
+hardware:
+  mode: auto               # auto | local | tunnel
+  tunnel_vna_url: socket://127.0.0.1:4456     # filexfer.py --serve-serial via ssh -R
+  completeease_hosts: ["127.0.0.1:4444"]
+
+paths:
+  # blank = defaults: ./multimules/Calibrations/nanovna_sol_cal.npz,
+  # ./database/materials-db-v0.22.0.sqlite, $MULES_DATA_ROOT or ~/multimules/data or ./data,
+  # ./expert_data/index.sqlite
+  calibration: ""
+  materials_db: ""
+  data_dir: ""
+  expert_index: ""
+  # calculated database; blank = $MATERIALS_UNIVERSE_DB or ~/Desktop/OX/materials_universe.db
+  materials_universe: ""

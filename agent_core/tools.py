@@ -676,12 +676,23 @@ def run_scf(formula="", source="", source_id="", ecutwfc=88, ecutrho=704, kspaci
     return M.run_scf(formula, source, source_id, ecutwfc, ecutrho, kspacing)
 
 
+def ask_dft_docs(query) -> dict:
+    from agent_core import mcp_server as M
+    return M.ask_dft_rag(query)
+
+
+def validate_instrument_params(check, params=None) -> dict:
+    from agent_core import instrument_server as I
+    return I.validate_instrument_params(check, params or {})
+
+
 # ── registry, schemas, truncation ───────────────────────────────────────────
 
 TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_qcm_sweep,
                                  search_materials_db, build_or_explain_slab_model,
                                  lab_setup_and_troubleshooting, explain_error,
-                                 search_calculated_db, track_insitu_growth, search_catalog, run_scf)}
+                                 search_calculated_db, track_insitu_growth, search_catalog, run_scf,
+                                 ask_dft_docs, validate_instrument_params)}
 
 _S, _N, _I = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 
@@ -721,6 +732,10 @@ SCHEMAS = [
         {"formula": _S, "limit": _I}, ["formula"]),
     _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks the most stable Materials Project structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes. Results are stored; a repeat request returns the stored result (cached).",
         {"formula": _S, "source": _S, "source_id": _S}, ["formula"]),
+    _fn("ask_dft_docs", "Search the Quantum ESPRESSO pw.x input reference and PseudoDojo cutoff hints per element. Returns cited excerpts; quote them.",
+        {"query": _S}, ["query"]),
+    _fn("validate_instrument_params", "Check measurement numbers before use. check: specular_q (angle_deg, convention theta|2theta, wavelength_angstrom), qcm_sauerbrey (delta_f_hz, delta_f_kind, overtone, baseline, medium, film, dissipation, calibration), nr_data, xrr_ras, se_psi_delta. Missing inputs are listed, never guessed.",
+        {"check": _S, "params": {"type": "object"}}, ["check", "params"]),
 ]
 
 

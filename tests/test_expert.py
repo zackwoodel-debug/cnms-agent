@@ -1145,6 +1145,15 @@ class ApprovedServer(unittest.TestCase):
                 with self.assertRaises(ollama.OllamaError):
                     ollama.client()
 
+    def test_named_internal_http_host_allowed(self):
+        # on the CNMS VM the LLM is plain http inside ORNL; allowed only for hosts named in CNMS_TRUSTED_HTTP_HOSTS
+        with mock.patch.dict(os.environ, {"CNMS_TRUSTED_HTTP_HOSTS": "10.0.0.5"}):
+            with mock.patch.dict(config.CFG["expert"], {"chat_base_url": "http://10.0.0.5:8051/v1", "chat_model": "m"}):
+                self.assertEqual(ollama.client().url, "http://10.0.0.5:8051/v1")
+            with mock.patch.dict(config.CFG["expert"], {"chat_base_url": "http://10.0.0.6:8051/v1", "chat_model": "m"}):
+                with self.assertRaises(ollama.OllamaError):
+                    ollama.client()
+
     def test_unencrypted_server_refused(self):
         with mock.patch.dict(config.CFG["expert"], {"chat_base_url": "http://vllm.example.org/v1"}):
             with self.assertRaises(ollama.OllamaError):

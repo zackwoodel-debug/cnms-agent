@@ -295,6 +295,13 @@ os.environ.pop("CNMS_PG_DSN")
 os.environ.setdefault("QE_RUN_DIR", str(TMP / "qe_runs"))
 names = {s_["function"]["name"] for s_ in T.SCHEMAS}
 check("qe tools have schemas", {"search_catalog", "run_scf"} <= names and {"search_catalog", "run_scf"} <= set(T.TOOLS))
+check("expert tools have schemas", {"ask_dft_docs", "validate_instrument_params"} <= names <= set(T.TOOLS) | names
+      and {"ask_dft_docs", "validate_instrument_params"} <= set(T.TOOLS))
+r = T.run_tool("validate_instrument_params", {"check": "specular_q", "params": {"angle_deg": 1, "convention": "theta",
+                                                                                "wavelength_angstrom": 1.5406}})
+check("validate_instrument_params through the agent computes Q", abs(float(r.get("values", {}).get("q_inv_angstrom", 0)) - 0.14234) < 1e-3, r)
+r = T.run_tool("ask_dft_docs", {"query": "ecutrho default"})
+check("ask_dft_docs through the agent returns cited excerpts", r.get("excerpts") and r["excerpts"][0].get("title"), r)
 r = T.run_tool("search_catalog", {"formula": "BeO", "limit": 50})
 check("search_catalog finds BeO structures", r.get("ok") and any(x["origin"] == "oxides" for x in r["results"]), r)
 r = T.run_tool("run_scf", {"source": "MP", "source_id": "mp-1018659"})
