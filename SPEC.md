@@ -76,3 +76,47 @@ Lesson: the DuckDB copier skips SQLite generated columns (now reported as NOT CO
 recreates them. Rebuild agent: migrate_to_postgres.py ... agent --replace, then psql -d cnms -f database/views_postgres.sql.
 
 Out of scope now: S3, row-level merging across sources, multi-user Postgres roles, Open WebUI.
+
+---
+
+# SPEC 2: CNMS MCP server (catalog search + QE SCF)
+
+Status: draft 2026-12-17. Ask from the CNMS email: "write an MCP server to run scf calculation from the above LLM".
+
+## Objective
+One MCP server any MCP client (Nemotron agent, Open WebUI, Claude) can call. Done when an LLM can find a material in
+the catalog and get a real QE SCF result for it, locally now, on the CNMS VM later by changing environment variables.
+
+## Tools
+- `search_materials(formula, limit=20)`: rows of `catalog.materials` whose `formula_key` matches (any element order).
+  Read-only role `cnms_reader`; limit capped at 200; formula must look like a formula.
+- `run_scf(source, source_id, ecutwfc=88, ecutrho=704, kspacing=0.4)`: takes the CIF from `oxides.structures`, writes a pw.x input
+  (smearing `mv` 0.01 Ry so metals converge too; k-points from `kspacing` in 1/Å with the 2π factor; ASE's own spacing omits 2π), runs pw.x, returns energy (Ry, eV),
+  converged, SCF iterations, wall time, k-grid and the run folder. Refuses: unknown id, an element with no pseudopotential,
+  more than `QE_MAX_ATOMS` atoms. One run at a time; killed after `QE_TIMEOUT` seconds.
+
+## Commands
+```bash
+python -m agent_core.mcp_server            # stdio (Claude, agents)
+python -m agent_core.mcp_server --http     # streamable HTTP on 127.0.0.1:8765 (Open WebUI later)
+python tests/test_mcp.py                   # in conda env cnms-agent
+```
+
+## Settings (env, defaults for this Mac)
+`QE_PW` (qe_pilot env pw.x), `QE_MPIRUN` (same env; blank = no MPI), `QE_NPROCS` 4, `QE_PSEUDO_DIR`
+(`~/Desktop/OX/qe_phase_followup/beo_pilot/pseudo`, files `<El>_std.upf`: PseudoDojo ONCV PBE standard),
+`QE_MAX_ATOMS` 16, `QE_TIMEOUT` 900, `QE_RUN_DIR` (`~/cnms-agent/data/qe_runs`), `CNMS_PG_DSN`.
+
+## Structure and style
+One file `agent_core/mcp_server.py`. Dependencies: `mcp` 2.x (MCPServer), `ase` (CIF -> pw.x input, read output), both
+approved 2026-12-17. pw.x runs as an argument list (no shell). Inputs and outputs are kept in the run folder.
+
+## Testing
+`tests/test_mcp.py`, tests first: search finds BeAl2O4 in several sources; bad formula and limit cap; run_scf refuses
+unknown id, missing pseudopotential, too many atoms; one real BeO SCF at low cutoff converges with a negative energy;
+both tools are listed and callable through the MCP protocol (`call_tool`).
+
+## Boundaries
+Always: validate every argument; keep runs small; never overwrite a run folder. Ask first: more pseudopotentials,
+running on the VM, exposing HTTP beyond 127.0.0.1. Never: shell strings built from tool input, write access to Postgres.
+Known limits: only Be and O have pseudopotentials locally; structures come from `oxides.structures` only.

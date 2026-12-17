@@ -37,3 +37,10 @@ END $$;
 
 GRANT USAGE ON SCHEMA catalog TO cnms_reader;
 GRANT SELECT ON catalog.materials TO cnms_reader;   -- the view reads its tables with its owner's rights
+-- read access for the MCP server (run_scf reads oxides.structures); re-granted after every --replace copy
+DO $$ BEGIN
+  IF to_regnamespace('oxides') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA oxides TO cnms_reader; GRANT SELECT ON ALL TABLES IN SCHEMA oxides TO cnms_reader; END IF;
+  IF to_regnamespace('universe') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA universe TO cnms_reader; GRANT SELECT ON ALL TABLES IN SCHEMA universe TO cnms_reader; END IF;
+END $$;

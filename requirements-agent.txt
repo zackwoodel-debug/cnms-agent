@@ -4,3 +4,5 @@
 openai>=1.40      # Ollama's OpenAI-compatible endpoint
 pyyaml>=6
 psycopg[binary]>=3.2   # optional: materials search reads the Postgres copy (SPEC.md); without it, SQLite
+mcp>=2.3,<3          # MCP server: agent_core/mcp_server.py (SPEC 2)
+ase>=3.23            # CIF -> pw.x input for run_scf
