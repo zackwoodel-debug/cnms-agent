@@ -301,6 +301,9 @@ r = T.run_tool("run_scf", {"source": "MP", "source_id": "mp-2352722"})
 check("run_scf refusal comes back as an error, not a crash", r.get("ok") is False and "Al" in str(r), r)
 r = T.run_tool("run_scf", {"formula": "BeO", "ecutwfc": 30, "ecutrho": 240})
 check("run_scf through the agent converges", r.get("converged") is True and r.get("energy_ry", 0) < 0, r)
+import psycopg                                                            # noqa: E402
+with psycopg.connect("dbname=cnms", autocommit=True) as _c:               # this test's run is stored; remove it
+    _c.execute("DELETE FROM computed.qe_runs WHERE run_dir LIKE %s", (str(TMP) + "%",))
 
 print("%d passed, %d failed" % (ok[0], fail[0]))
 sys.stdout.flush()

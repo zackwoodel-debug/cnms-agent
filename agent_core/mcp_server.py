@@ -3,24 +3,31 @@
     python -m agent_core.mcp_server --http    # streamable HTTP on 127.0.0.1:8765
 Settings come from the environment (SPEC 2, Settings) so the same code runs here and on the CNMS VM.
 """
+import hashlib
 import io
 import math
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
+import psycopg
 from mcp.server.mcpserver import MCPServer
 
 server = MCPServer("cnms", instructions="Search the CNMS materials catalog and run small Quantum ESPRESSO SCF calculations.")
 _FORMULA = re.compile(r"(?:[A-Z][a-z]?\d*(?:\.\d+)?)+")
 _RUN_LOCK = threading.Lock()
 _QE_ENV = Path("/opt/miniconda3/envs/qe_pilot/bin")
+RY_EV = 13.605693123
+_STORED = ("id", "source", "source_id", "formula", "nat", "functional", "pseudo_set", "ecutwfc", "ecutrho", "kspacing",
+           "kpoints", "converged", "energy_ry", "energy_per_atom_ev", "scf_iterations", "wall_s", "input_sha256",
+           "run_dir", "host")
 COLUMNS = ("origin", "source", "source_id", "name", "formula", "space_group_number",
-           "density_g_cm3", "band_gap_ev", "e_above_hull_ev")
+           "density_g_cm3", "band_gap_ev", "e_above_hull_ev", "energy_per_atom_ev")
 
 
 def _env(name, default):
@@ -28,22 +35,25 @@ def _env(name, default):
 
 
 def _connect():
-    import psycopg
     return psycopg.connect(_env("CNMS_PG_DSN", "dbname=cnms user=cnms_reader"), connect_timeout=5,
                            options="-c default_transaction_read_only=on")
 
 
 @server.tool()
 def search_materials(formula: str, limit: int = 20) -> list[dict]:
-    """Materials in the CNMS catalog (lab DB, 1.35M oxides, 7.6M calculated) with this formula, in any element
-    order. Returns origin, source, source_id, name, formula, space group, density (g/cm3), band gap (eV) and
-    energy above hull (eV/atom); missing values are null. Use source and source_id with run_scf."""
+    """Materials in the CNMS catalog with this formula, in any element order: lab DB first, then results computed
+    here with run_scf (origin 'computed', energy_per_atom_ev), then 1.35M oxides and 7.6M calculated entries.
+    Returns origin, source, source_id, name, formula, space group, density (g/cm3), band gap (eV), energy above
+    hull (eV/atom) and energy per atom (eV); missing values are null. Use source and source_id with run_scf."""
     if not isinstance(formula, str) or len(formula) > 64 or not _FORMULA.fullmatch(formula):
         raise ValueError("formula must look like a chemical formula, e.g. Al2O3")
     limit = max(1, min(int(limit), 200))
     with _connect() as c:
         rows = c.execute("SELECT " + ", ".join(COLUMNS) + " FROM catalog.materials "
-                         "WHERE formula_key = catalog.formula_key(%s) LIMIT %s", (formula, limit)).fetchall()
+                         "WHERE formula_key = catalog.formula_key(%s) "
+                         # lab data first, then our own calculations, then the external databases
+                         "ORDER BY array_position(ARRAY['agent', 'computed', 'oxides', 'universe'], origin) "
+                         "LIMIT %s", (formula, limit)).fetchall()
     return [dict(zip(COLUMNS, r)) for r in rows]
 
 
@@ -53,7 +63,8 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
     """Run a Quantum ESPRESSO SCF. Give a formula (the smallest Materials Project cell with a structure is used,
     else the smallest from any source), or source and source_id of an 'oxides' row from search_materials.
     PBE with PseudoDojo pseudopotentials, smearing so metals converge too. Returns total energy (Ry and eV),
-    whether SCF converged, iterations, wall time, k-point grid and the run folder. Small cells only.
+    whether SCF converged, iterations, wall time, k-point grid and the run folder. Small cells only. Every finished
+    run is stored in the database; the same input again is answered from there (cached: true) without rerunning.
     kspacing is the k-point spacing in 1/Angstrom with the 2*pi factor (smaller = denser grid)."""
     import ase.io
     by_id = bool(source and source_id)
@@ -86,19 +97,27 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
     missing = [e for e in elements if not (pseudo_dir / f"{e}_std.upf").is_file()]
     if missing:
         raise ValueError(f"no pseudopotential for {', '.join(missing)} in {pseudo_dir}")
+    buf = io.StringIO()   # ASE's kspacing has no 2*pi factor, ours does
+    ase.io.write(buf, atoms, format="espresso-in", kspacing=kspacing / (2 * math.pi),
+                 pseudopotentials={e: f"{e}_std.upf" for e in elements},
+                 input_data={"control": {"calculation": "scf", "prefix": "pw", "outdir": "./tmp/", "pseudo_dir": str(pseudo_dir)},
+                             "system": {"ecutwfc": ecutwfc, "ecutrho": ecutrho, "occupations": "smearing",
+                                        "smearing": "mv", "degauss": 0.01},
+                             "electrons": {"conv_thr": 1e-8 * len(atoms)}})
+    pw_in = buf.getvalue()
+    sha = hashlib.sha256(pw_in.encode()).hexdigest()
+    with _connect() as c:   # the same input already converged: answer from the database, no rerun
+        row = c.execute("SELECT " + ", ".join(_STORED) + " FROM computed.qe_runs WHERE input_sha256 = %s AND converged "
+                        "ORDER BY id DESC LIMIT 1", (sha,)).fetchone()
+    if row:
+        return {**_result(dict(zip(_STORED, row))), "cached": True, "stored": True}
     if not _RUN_LOCK.acquire(blocking=False):
         raise ValueError("another SCF is running; try again when it finishes")
     try:
         run_dir = Path(_env("QE_RUN_DIR", Path.home() / "cnms-agent/data/qe_runs")).expanduser() / (
             time.strftime("%Y%m%d_%H%M%S_") + re.sub(r"[^A-Za-z0-9_.-]", "_", f"{source}_{source_id}"))
         run_dir.mkdir(parents=True, exist_ok=False)          # never reuse a run folder
-        with open(run_dir / "pw.in", "w") as f:   # ASE's kspacing has no 2*pi factor, ours does
-            ase.io.write(f, atoms, format="espresso-in", kspacing=kspacing / (2 * math.pi), pseudopotentials={e: f"{e}_std.upf" for e in elements},
-                         input_data={"control": {"calculation": "scf", "prefix": "pw", "outdir": "./tmp/",
-                                                 "pseudo_dir": str(pseudo_dir)},
-                                     "system": {"ecutwfc": ecutwfc, "ecutrho": ecutrho, "occupations": "smearing",
-                                                "smearing": "mv", "degauss": 0.01},
-                                     "electrons": {"conv_thr": 1e-8 * len(atoms)}})
+        (run_dir / "pw.in").write_text(pw_in)
         mpirun, n = _env("QE_MPIRUN", _QE_ENV / "mpirun"), _env("QE_NPROCS", 4)
         cmd = ([mpirun, "-n", n] if mpirun != "none" else []) + [_env("QE_PW", _QE_ENV / "pw.x"), "-in", "pw.in"]
         t = time.time()
@@ -111,14 +130,34 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
         _RUN_LOCK.release()
     energy = re.findall(r"^!\s+total energy\s+=\s+(-?\d+\.\d+) Ry", text, re.M)
     iters = re.search(r"convergence has been achieved in\s+(\d+) iterations", text)
-    kgrid = re.search(r"K_POINTS automatic\s*\n\s*(\d+ \d+ \d+)", (run_dir / "pw.in").read_text())
-    return {"ok": proc.returncode == 0 and bool(energy), "converged": bool(iters),
-            "energy_ry": float(energy[-1]) if energy else None,
-            "energy_ev": round(float(energy[-1]) * 13.605693123, 6) if energy else None,
-            "scf_iterations": int(iters[1]) if iters else None, "wall_s": round(time.time() - t, 1),
-            "nat": len(atoms), "formula": atoms.get_chemical_formula(), "source": source, "source_id": source_id, "kpoints": kgrid[1] if kgrid else None,
-            "run_dir": str(run_dir), "returncode": proc.returncode}
+    kgrid = re.search(r"K_POINTS automatic\s*\n\s*(\d+ \d+ \d+)", pw_in)
+    rec = {"source": source, "source_id": source_id, "formula": atoms.get_chemical_formula(), "nat": len(atoms),
+           "functional": "PBE", "pseudo_set": _env("QE_PSEUDO_SET", "PseudoDojo-PBE-std"), "ecutwfc": ecutwfc,
+           "ecutrho": ecutrho, "kspacing": kspacing, "kpoints": kgrid[1] if kgrid else None, "converged": bool(iters),
+           "energy_ry": float(energy[-1]) if energy else None,
+           "energy_per_atom_ev": float(energy[-1]) * RY_EV / len(atoms) if energy else None,
+           "scf_iterations": int(iters[1]) if iters else None, "wall_s": round(time.time() - t, 1),
+           "input_sha256": sha, "run_dir": str(run_dir), "host": socket.gethostname()}
+    out = {**_result(rec), "ok": proc.returncode == 0 and bool(energy), "returncode": proc.returncode, "cached": False}
+    if energy:   # finished runs are kept, converged or not; only converged ones are reused
+        try:
+            with psycopg.connect(_env("CNMS_PG_WRITE_DSN", "dbname=cnms user=cnms_writer"), connect_timeout=5) as c:
+                cols = [k for k in _STORED if k != "id"]
+                out["run_id"] = c.execute("INSERT INTO computed.qe_runs (" + ", ".join(cols) + ") VALUES ("
+                                          + ", ".join(["%s"] * len(cols)) + ") RETURNING id", [rec[k] for k in cols]).fetchone()[0]
+            out["stored"] = True
+        except psycopg.Error as e:   # the result still goes back to the caller; say why it was not kept
+            out["stored"], out["store_error"] = False, str(e).splitlines()[0]
+    return out
 
+
+def _result(r: dict) -> dict:
+    """What run_scf returns, from a stored row or a fresh run."""
+    e = r.get("energy_ry")
+    return {"ok": e is not None, "converged": r["converged"], "energy_ry": e,
+            "energy_ev": round(e * RY_EV, 6) if e is not None else None, "scf_iterations": r["scf_iterations"],
+            "wall_s": r["wall_s"], "nat": r["nat"], "formula": r["formula"], "source": r["source"],
+            "source_id": r["source_id"], "kpoints": r["kpoints"], "run_dir": r["run_dir"], "run_id": r.get("id")}
 
 if __name__ == "__main__":
     if "--http" in sys.argv:

@@ -10,6 +10,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["QE_RUN_DIR"] = tempfile.mkdtemp(prefix="qe_runs_")
 from agent_core import mcp_server as S  # noqa: E402
+import psycopg  # noqa: E402
+
+
+def _cleanup():   # rows from earlier test runs (their run folders are temp folders named qe_runs_*)
+    with psycopg.connect("dbname=cnms", autocommit=True) as c:
+        if c.execute("SELECT to_regclass('computed.qe_runs')").fetchone()[0]:
+            c.execute("DELETE FROM computed.qe_runs WHERE run_dir LIKE %s", ("%/qe_runs_%",))
+
+
+_cleanup()
 
 ok, fail = [0], [0]
 
@@ -49,6 +59,23 @@ check("scf: energy is negative, Ry and eV agree",
       res.get("energy_ry", 0) < 0 and abs(res["energy_ev"] - res["energy_ry"] * 13.605693) < 1e-3, res)
 check("scf: run folder keeps input and output", all((Path(res["run_dir"]) / f).is_file() for f in ("pw.in", "pw.out")), res)
 
+# results are stored, reused, and searchable (SPEC 3 A)
+check("store: run stored with its id", res.get("stored") is True and isinstance(res.get("run_id"), int), res)
+with psycopg.connect("dbname=cnms") as c:
+    row = c.execute("SELECT energy_ry, input_sha256, converged FROM computed.qe_runs WHERE id = %s", (res.get("run_id"),)).fetchone()
+check("store: row matches the run", row and abs(row[0] - res["energy_ry"]) < 1e-9 and row[2] and len(row[1]) == 64, row)
+again = S.run_scf(source="MP", source_id="mp-1778", ecutwfc=30, ecutrho=240)
+check("store: same request is answered from the database", again.get("cached") is True
+      and again["energy_ry"] == res["energy_ry"] and again["run_id"] == res["run_id"], again)
+check("store: search shows the computed result",
+      any(r["origin"] == "computed" and r["energy_per_atom_ev"] for r in S.search_materials("BeO", limit=200)))
+try:
+    with psycopg.connect("dbname=cnms user=cnms_reader") as c:
+        c.execute("INSERT INTO computed.qe_runs (source) VALUES ('x')")
+    check("store: read-only role cannot write", False)
+except psycopg.Error:
+    check("store: read-only role cannot write", True)
+
 # formula only: the tool picks a real structure, so a model cannot invent ids
 res2 = S.run_scf(formula="OBe", ecutwfc=30, ecutrho=240)
 check("scf by formula: picks a catalog structure and converges",
@@ -61,5 +88,6 @@ check("mcp: both tools listed", tools >= {"search_materials", "run_scf"}, tools)
 out = asyncio.run(S.server.call_tool("search_materials", {"formula": "BeO", "limit": 3}))
 check("mcp: call_tool returns rows", not out.is_error and "BeO" in str(out.content), out)
 
+_cleanup()
 print("%d passed, %d failed" % (ok[0], fail[0]))
 sys.exit(1 if fail[0] else 0)

@@ -124,3 +124,34 @@ Known limits: only Be and O have pseudopotentials locally; structures come from 
 
 The agent (`agent_core/tools.py`) exposes the same two functions as `search_catalog` and `run_scf`; tested end to end
 with qwen2.5:14b-8k ("Run a QE SCF on BeO" -> run_scf(formula=BeO) -> mp-1794, -61.159 Ry, 2.7 s).
+
+---
+
+# SPEC 3: CNMS lab assistant: experts, dynamic database, DFT gap-filling
+
+Status: draft 2026-12-17. Goal (Zack): technique experts (SE, XRR, NR, QCM) under one orchestrator; a database that
+experiments write into; DFT that computes what the database lacks and stores it, so the data grows past what was measured.
+
+Decisions 2026-12-17: build order A -> B -> C -> D; experiments reach the database only through an explicit save
+(no automatic saving of trial fits); writable database is the local Postgres `cnms` until Sumner picks dumps or a VM.
+
+## A. Computed results stored back (now)
+- `computed.qe_runs`: one row per finished pw.x run: source, source_id, formula, formula_key, nat, functional PBE,
+  pseudo set, ecutwfc, ecutrho, kspacing, k-grid, converged, energy (Ry, eV/atom), iterations, wall time,
+  input SHA-256, run folder, host, created_at.
+- Role `cnms_writer`: INSERT on `computed.qe_runs` only. The read-only role stays read-only.
+- `run_scf` first looks for a converged row with the same structure and settings and returns it (`cached: true`)
+  without running pw.x; otherwise it runs and stores the result.
+- `catalog.materials` gains origin `computed` rows and an `energy_per_atom_ev` column, so search shows what was calculated.
+- Accept: the row matches the run (energy, input SHA); a repeat call is cached; search finds it; reader cannot insert.
+
+## B. Lab data (after Sumner's catalog schema)
+`lab` schema: samples, measurement files (path now, S3 key later; technique, instrument, date, SHA-256), and fit
+results (thickness, roughness, n/k, density, SLD) linked to a material. ModalFit "Save to database" writes one fit.
+
+## C. Orchestrator and technique experts
+Nemotron routes a question to the SE / XRR / NR / QCM expert (Expert mode retrieval and physics checks per technique)
+and to tools (catalog, lab data, run_scf). SE first; the others as Aiden's documents arrive.
+
+## D. DFPT
+A tool for dielectric constants, phonons and band gap (reusing the OX DFPT pipeline), stored like A.

@@ -717,9 +717,9 @@ SCHEMAS = [
          "substrate": {"type": "string", "description": "optical dataset key, e.g. Si/nk/Franta-25C"},
          "fit_density": {"type": "boolean", "description": "also fit the fraction of empty space in the film"}},
         ["file_path", "film", "substrate"]),
-    _fn("search_catalog", "Find a formula (any element order) in the CNMS catalog: lab DB, 1.35M oxide structures and 7.6M calculated entries. Rows with origin 'oxides' have a structure that run_scf can use.",
+    _fn("search_catalog", "Find a formula (any element order) in the CNMS catalog: lab DB, energies computed here with run_scf, 1.35M oxide structures and 7.6M calculated entries.",
         {"formula": _S, "limit": _I}, ["formula"]),
-    _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks a real catalog structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes.",
+    _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks a real catalog structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes. Results are stored; a repeat request returns the stored result (cached).",
         {"formula": _S, "source": _S, "source_id": _S}, ["formula"]),
 ]
 
