@@ -19,9 +19,9 @@ Decisions (2026-12-17):
 | Schema | Source | Size at source | State |
 |---|---|---|---|
 | `agent` | `cnms-agent/database/materials-db-v0.22.0.sqlite` | 300 MB | **done**: 10 tables + 5 views, counts match; agent search reads it |
-| `universe` | `OX/materials_universe.db` (SQLite, ~90 tables) | 41 GB | gated on disk (see Boundaries) |
-| `oxides` | `OX/data/db/oxides.duckdb` | 10 GB | gated on disk |
-| `catalog` | new: one view over the three, formula → source, id, key properties | — | after the copies |
+| `universe` | `OX/materials_universe.db` (SQLite, ~90 tables) | 41 GB | **done** 2026-12-17: 89 tables, counts match |
+| `oxides` | `OX/data/db/oxides.duckdb` | 10 GB | **done** 2026-12-17: 9 tables, counts match |
+| `catalog` | `catalog.materials`: one view over all three, indexed `formula_key` (database/catalog_postgres.sql) | — | **done**: 8.9M rows |
 
 Acceptance criteria:
 1. Every copied table has the same row count as its source (the script exits 1 otherwise).

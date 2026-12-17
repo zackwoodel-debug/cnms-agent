@@ -25,7 +25,13 @@ tables = [r[0] for r in c.execute("select table_name from information_schema.tab
 bad = []
 for t in tables:
     c.execute(f'CREATE TABLE pg.{schema}."{t}" AS SELECT * FROM s."{t}"')
-    a, b = (c.execute(f'select count(*) from {d}."{t}"').fetchone()[0] for d in ("s", f"pg.{schema}"))
+    b = c.execute(f'select count(*) from pg.{schema}."{t}"').fetchone()[0]
+    if kind == "sqlite":  # DuckDB cannot count a WITHOUT ROWID table ("no such column: rowid")
+        lite = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+        a = lite.execute(f'select count(*) from "{t}"').fetchone()[0]
+        lite.close()
+    else:
+        a = c.execute(f'select count(*) from s."{t}"').fetchone()[0]
     lost = []
     if kind == "sqlite":  # DuckDB's SQLite reader skips generated columns; recreate them by hand (see database/views_postgres.sql)
         with sqlite3.connect(f"file:{src}?mode=ro", uri=True) as lite:
