@@ -1135,6 +1135,16 @@ class ApprovedServer(unittest.TestCase):
         with self.assertRaisesRegex(ollama.OllamaError, "ran out of tokens"):
             c.chat_json("m", "sys", {}, {"type": "object"})
 
+    def test_ssh_tunnel_on_localhost_allowed(self):
+        # an SSH tunnel (ssh -L 8051:<server>:8051) is encrypted by ssh, so plain http to loopback is fine
+        for url in ("http://localhost:8051/v1", "http://127.0.0.1:8051/v1"):
+            with mock.patch.dict(config.CFG["expert"], {"chat_base_url": url, "chat_model": "m"}):
+                self.assertEqual(ollama.client().url, url.rstrip("/"))
+        for url in ("http://localhost.evil.com:8051/v1", "http://10.0.0.5:8051/v1"):
+            with mock.patch.dict(config.CFG["expert"], {"chat_base_url": url, "chat_model": "m"}):
+                with self.assertRaises(ollama.OllamaError):
+                    ollama.client()
+
     def test_unencrypted_server_refused(self):
         with mock.patch.dict(config.CFG["expert"], {"chat_base_url": "http://vllm.example.org/v1"}):
             with self.assertRaises(ollama.OllamaError):

@@ -104,8 +104,10 @@ class Remote(Ollama):
     def __init__(self, url, model):
         super().__init__()
         u = urlsplit(url)
-        if u.scheme != "https" or not u.hostname or "@" in u.netloc:
-            raise OllamaError(f"expert.chat_base_url must be an https:// address of an approved server, not {url!r}.")
+        tunnel = u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1")   # ssh -L encrypts it
+        if not (u.scheme == "https" or tunnel) or not u.hostname or "@" in u.netloc:
+            raise OllamaError(f"expert.chat_base_url must be an https:// address of an approved server, "
+                              f"or http://localhost:<port> through an SSH tunnel, not {url!r}.")
         self.url, self.model = url.rstrip("/"), model
         self._remote_open = urllib.request.build_opener(_NoRedirect).open    # proxies allowed: ORNL may need one
 
