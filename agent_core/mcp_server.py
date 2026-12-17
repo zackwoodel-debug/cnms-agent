@@ -216,6 +216,26 @@ def _cutoff_warnings(elements, ecutwfc):
             "energies may not be converged" for e, ry in low.items()]
 
 
+@expert_tool(server, summary=lambda r: f"{r['level']} cutoffs for {r['formula']}: ecutwfc {r['ecutwfc_ry']:g} Ry, "
+                                         f"ecutrho {r['ecutrho_ry']:g} Ry",
+             provenance=lambda r: {"source": r["source"]})
+def recommended_cutoffs(formula: str, level: str = "normal") -> dict:
+    """PseudoDojo cutoff hints for a formula's elements: ecutwfc is the largest element hint (Ry), ecutrho 4x
+    (norm-conserving). level: low, normal (default, production) or high (stress, phonons). Pass these to run_scf."""
+    if not isinstance(formula, str) or len(formula) > 64 or not _FORMULA.fullmatch(formula):
+        raise ValueError("formula must look like a chemical formula, e.g. ZnO")
+    if level not in ("low", "normal", "high"):
+        raise ValueError("level must be low, normal or high")
+    d = json.loads((Path(_env("QE_PSEUDO_DIR", ROOT / "data/pseudo_dojo_pbe_sr_std")).expanduser() / "hints.json").read_text())
+    els = sorted(set(re.findall(r"[A-Z][a-z]?", formula)))
+    missing = [e for e in els if e not in d["hints"]]
+    if missing:
+        raise ValueError(f"no PseudoDojo standard pseudopotential for {', '.join(missing)}")
+    ry = 2 * max(d["hints"][e][level] for e in els)
+    return {"formula": formula, "level": level, "ecutwfc_ry": ry, "ecutrho_ry": 4 * ry, "source": d["source"],
+            "per_element_ha": {e: {k: d["hints"][e][k] for k in ("low", "normal", "high")} for e in els}}
+
+
 @expert_tool(server, summary=lambda r: f"{len(r['excerpts'])} excerpts from the DFT documents ({r['mode']})",
              provenance=lambda r: {"index": str(_dft_index()),
                                    "sources": sorted({f"{x['title']} {x.get('software_version') or x.get('revision')}"

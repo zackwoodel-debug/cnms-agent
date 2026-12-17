@@ -300,6 +300,8 @@ check("expert tools have schemas", {"ask_dft_docs", "validate_instrument_params"
 r = T.run_tool("validate_instrument_params", {"check": "specular_q", "params": {"angle_deg": 1, "convention": "theta",
                                                                                 "wavelength_angstrom": 1.5406}})
 check("validate_instrument_params through the agent computes Q", abs(float(r.get("values", {}).get("q_inv_angstrom", 0)) - 0.14234) < 1e-3, r)
+r = T.run_tool("recommended_cutoffs", {"formula": "ZnO"})
+check("recommended_cutoffs through the agent", r.get("ecutwfc_ry") == 84, r)
 r = T.run_tool("ask_dft_docs", {"query": "ecutrho default"})
 check("ask_dft_docs through the agent returns cited excerpts", r.get("excerpts") and r["excerpts"][0].get("title"), r)
 r = T.run_tool("search_catalog", {"formula": "BeO", "limit": 50})

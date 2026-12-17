@@ -110,6 +110,11 @@ e = env("ask_dft_rag", {"query": "ecutrho default value for norm-conserving pseu
 check("dft rag: returns cited excerpts", e["status"] == "ok" and e["data"]["excerpts"]
       and all(x.get("title") and x.get("text") for x in e["data"]["excerpts"]), e)
 check("dft rag: finds the INPUT_PW ecutrho entry", any("ecutrho" in x["text"] for x in e["data"]["excerpts"]), e)
+e = env("recommended_cutoffs", {"formula": "ZnO"})
+check("cutoffs: ZnO normal is the larger of Zn and O hints, in Ry, ecutrho 4x", e["status"] == "ok"
+      and e["data"]["ecutwfc_ry"] == 84 and e["data"]["ecutrho_ry"] == 336 and e["data"]["per_element_ha"]["Zn"]["normal"] == 42, e)
+check("cutoffs: high level", S.recommended_cutoffs("ZnO", "high")["ecutwfc_ry"] == 96)
+check("cutoffs: element without a pseudopotential is an error", "Ce" in refused(S.recommended_cutoffs, "CeO2"))
 e = env("ask_dft_rag", {"query": "PseudoDojo hint for Zn"})
 check("dft rag: finds the Zn cutoff hint row", any("| Zn |" in x["text"] for x in e["data"]["excerpts"]), e)
 

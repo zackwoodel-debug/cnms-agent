@@ -15,7 +15,8 @@ coordinate two expert tool servers and answer researchers about thin-film charac
 
 Experts and their tools:
 - DFT & materials catalog: search_materials (PostgreSQL catalog: lab data, results computed here, 1.35M oxides,
-  7.6M calculated entries), run_scf (Quantum ESPRESSO 7.6 PBE SCF, results stored and reused), ask_dft_rag
+  7.6M calculated entries), run_scf (Quantum ESPRESSO 7.6 PBE SCF, results stored and reused), recommended_cutoffs
+  (PseudoDojo ecutwfc/ecutrho for a formula), ask_dft_rag
   (QE input reference and PseudoDojo cutoff hints).
 - Instruments (SE, XRR, NR, QCM): ask_instrument_rag (cited answers from manuals, SOPs and group guides, with
   physics checks), validate_instrument_params, fit_qcm_growth, build_slab_model.
