@@ -66,8 +66,8 @@ _NOT_AN_ANGLE = re.compile(r"(?:Δ|delta|spacing|separation|resolution|offset|st
 
 
 def clean(q):
-    """One spelling for what papers paste in: whitespace, minus and dash signs, the angstrom sign."""
-    return unicodedata.normalize("NFC", " ".join(q.split()).replace("\u2212", "-").replace("\u2013", "-"))
+    """One spelling for what papers paste in (and gpt-oss writes): whitespace, hyphen, minus and dash signs, the angstrom sign."""
+    return unicodedata.normalize("NFC", " ".join(q.split()).translate({0x2010: "-", 0x2011: "-", 0x2212: "-", 0x2013: "-"}))
 
 
 def extract(q):

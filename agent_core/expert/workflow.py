@@ -10,7 +10,7 @@ import sqlite3
 from .. import config
 from . import checks, equations, se
 from .corpus import OWN_CODE, STOP, Corpus, embed_input, norm, terms
-from .ollama import Ollama, OllamaError
+from .ollama import Ollama, OllamaError, client as ollama_client
 
 MAX_CLAIMS, MAX_TEXT = 6, 700
 REQUEST_KEYS = {"technique", "instrument_model", "software_package", "software_version", "revision", "assumptions"}
@@ -416,6 +416,10 @@ def _deterministic(question, scope, inputs, given, docs):
         out.append(se.cauchy(question))
     if se.asks_uniqueness(question):
         out.append(se.uniqueness())
+    if se.asks_direct_thickness(question):
+        out.append(se.direct_thickness())
+    if not tech - {"SE"} and se.backside(question):
+        out.append(se.backside(question))
     if scope["software_package"]:
         out.append(checks.software(scope["software_package"], scope["software_version"], docs, question))
     if _FIT.search(question):
@@ -430,7 +434,8 @@ def _deterministic(question, scope, inputs, given, docs):
 def run(question, *, model=None, request=None, inputs=None, client=None, index=None):
     """Yields {"type": "stage", "message"} events, then one {"type": "expert", "result"} or {"type": "error", "message"}."""
     try:
-        client = client or Ollama()
+        client = client or (ollama_client() if config.CFG["expert"].get("chat_base_url") else Ollama())
+        model = getattr(client, "model", None) or model       # an approved server answers with its own model
         yield {"type": "stage", "message": "Searching the indexed documents"}
         name, vector, off = config.CFG["expert"]["embed_model"], None, None
         try:                # before the index is opened: this is slow on CPU and must not hold its snapshot

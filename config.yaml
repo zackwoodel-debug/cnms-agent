@@ -14,6 +14,11 @@ llm:
 expert:                    # Expert mode: cited answers from your own documents
   embed_model: nomic-embed-text   # local Ollama embedding model; re-run the index command after changing it
   min_similarity: 0.6      # cosine floor for a meaning-only match; a starting value, not tuned on real papers
+  # Approved server for Expert answers (blank = this computer only). Search always stays on this computer.
+  # Set only after the group approves sending questions and document excerpts to that server.
+  chat_base_url: ""        # e.g. https://<CNMS vLLM host>/v1 (OpenAI-compatible, https only); key in $CNMS_VLLM_API_KEY
+  chat_model: ""           # e.g. openai/gpt-oss-120b, exactly as the server names it
+  ollama_url: ""           # local Ollama for search; set http://localhost:11434 if llm.base_url moves to a server
 
 hardware:
   mode: auto               # auto | local | tunnel
@@ -28,3 +33,5 @@ paths:
   materials_db: ""
   data_dir: ""
   expert_index: ""
+  # calculated database; blank = $MATERIALS_UNIVERSE_DB or ~/Desktop/OX/materials_universe.db
+  materials_universe: ""

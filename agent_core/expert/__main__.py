@@ -11,6 +11,7 @@ import sqlite3
 import sys
 
 from . import web, workflow
+from .checks import clean
 from .corpus import Corpus
 
 
@@ -99,6 +100,30 @@ def ask(a):
     return 0
 
 
+def score(result, expect):
+    """Expected ideas missing from the shown statements. Each idea is a word or a list of alternatives; case is ignored."""
+    text = clean(" ".join(x.get("text", "") for x in result.get("answer") or [])).lower()
+    return [e for e in expect if not any(w.lower() in text for w in ([e] if isinstance(e, str) else e))]
+
+
+def evaluate(a):
+    """Ask every question in a YAML file [{technique, question, expect}] and report the score per technique."""
+    import yaml
+    questions, tally = yaml.safe_load(open(a.file)) or [], {}
+    for q in questions:
+        result = None
+        for ev in workflow.run(**web.parse({"question": q["question"], "model": a.model}), index=a.index):
+            result = ev.get("result") if ev["type"] == "expert" else result
+        missing = score(result or {}, q.get("expect") or []) if result else ["(error)"]
+        t = tally.setdefault(q.get("technique", "?"), [0, 0])
+        t[0], t[1] = t[0] + (not missing), t[1] + 1
+        say(f"{'PASS' if not missing else 'FAIL'}  [{q.get('technique', '?')}] {q['question']}"
+            + (f"\n      missing: {missing}" if missing else ""))
+    for tech, (ok, n) in sorted(tally.items()):
+        say(f"{tech}: {ok}/{n}")
+    return 0 if all(ok == n for ok, n in tally.values()) else 1
+
+
 def sources(a):
     for s in Corpus(a.index).sources:
         say(" | ".join([s["id"], s["collection"], ",".join(s["technique"]), s["title"], f"revision {s['revision']}",
@@ -128,7 +153,11 @@ def main():
     q.set_defaults(run=ask)
     s = sub.add_parser("sources", help="list indexed sources")
     s.set_defaults(run=sources)
-    for x in (p, q, s):
+    e = sub.add_parser("eval", help="score answers against a question file")
+    e.add_argument("file", help="YAML list of {technique, question, expect}")
+    e.add_argument("--model")
+    e.set_defaults(run=evaluate)
+    for x in (p, q, s, e):
         x.add_argument("--index", help="index file (default: CNMS_EXPERT_INDEX, config.yaml, or expert_data/index.sqlite)")
     a = ap.parse_args()
     try:

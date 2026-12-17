@@ -8,6 +8,7 @@ Agent(model).stream(history) yields events:
 history = [{"role": "user"|"assistant", "content": str}, ...]
 """
 import json
+import os
 import re
 
 from . import config, tools
@@ -22,7 +23,11 @@ SYSTEM = (
     "and give its fix steps. Only run calibration standards after the user confirms the "
     "standard is connected. Greetings and 'what can you do' need no tool: say you can scan "
     "for the NanoVNA, run SOL calibration, take QCM sweeps, search the materials database, "
-    "build slab models and help with lab setup. "
+    "build slab models, look up calculated band gaps and stability, follow film thickness in a saved "
+    "ellipsometry file and help with lab setup. "
+    "For calculated band gap, stability or permittivity of a formula, call search_calculated_db and say the "
+    "values are calculated, not measured. For thickness or growth rate from a saved .SE or .iSE file, call "
+    "track_insitu_growth with the file path and the film and substrate optical dataset keys. "
     "What each technique measures: SE (ellipsometry) gives n, k and film thickness; SPR, XRR and "
     "NR give thickness, SLD and density; QCM (the NanoVNA here) measures mass and viscoelastic "
     "loading of a quartz crystal (f0, dissipation) and can NOT measure refractive index. For "
@@ -32,7 +37,9 @@ SYSTEM = (
     "scan_hardware unless the user clearly asks to run, take, scan or calibrate now. For "
     "refractive index of a material, suggest SE and look it up in the materials database. "
     "Never write JSON, code blocks or tool names in your answer text: either call the tool, or "
-    "answer in at most 4 plain sentences and offer the next step. Answer briefly, with units."
+    "answer in at most 4 plain sentences and offer the next step. Answer briefly, with units. "
+    # qwen2.5:14b otherwise often writes a garbled Thai preamble before a tool call (seen in half of runs, 2026-12-16)
+    "Always write in English. Do not write anything before calling a tool."
 )
 
 # one call per line; the name may be unquoted (seen from qwen2.5-coder:3b)
@@ -83,7 +90,8 @@ class Agent:
         llm = config.CFG["llm"]
         self.cfg = llm
         self.model = model or llm["model"]
-        self.client = OpenAI(base_url=llm["base_url"], api_key="ollama")
+        # key for an approved server such as CNMS vLLM; Ollama ignores it
+        self.client = OpenAI(base_url=llm["base_url"], api_key=os.environ.get("CNMS_VLLM_API_KEY") or "ollama")
 
     def stream(self, history):
         import openai

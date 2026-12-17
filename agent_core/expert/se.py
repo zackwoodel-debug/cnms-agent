@@ -233,6 +233,40 @@ def uniqueness():
     return f
 
 
+_DIRECT = (r"\b(?:measur\w*|determin\w*|gives?|obtain\w*|reads?)\b[^.;]{0,40}\bthickness\w*\b[^.;]{0,30}\bdirectly\b"
+           r"|\bdirectly\s+(?:measur\w*|determin\w*|gives?|obtain\w*)\b[^.;]{0,30}\bthickness")
+
+
+def asks_direct_thickness(question):
+    q = checks.clean(question)
+    return bool(re.search(r"ellipsometr|\bSE\b", q, re.I) and re.search(_DIRECT + r"|\bthickness\b[^.?]{0,30}\bmeasured directly", q, re.I))
+
+
+def direct_thickness():
+    f = _finding(
+        "direct_thickness", "fail", ["Claim rejected: ellipsometry measures Psi and Delta; thickness comes from fitting a layer model."],
+        "That thickness is a fitted, model-dependent result.", "Whether a particular fitted thickness is right.",
+        ["Built-in rule: agent_core/expert/se.py direct_thickness", "Ellipsometry Agent Training Guide (group draft), sections 1 and 14"])
+    f["statement"] = ("No. Ellipsometry measures the change in polarization (Psi and Delta). Thickness is obtained by fitting a "
+                      "layered optical model to those data, so it is only as good as the model and the optical constants used.")
+    return f
+
+
+def backside(question):
+    """Transparent substrates reflect from their back face too, which a one-sided model does not include."""
+    q = checks.clean(question)
+    if re.search(r"\bQCM\b|\bAT-cut\b|quartz (?:crystal|sensor|resonator)|\bHz\b", q, re.I):   # a QCM sensor is quartz too
+        return None
+    if not re.search(r"\b(?:glass|sapphire|quartz|fused silica|BK7|transparent substrate|on (?:mica|MgO|SrTiO3|STO|LaAlO3|LAO))\b(?!\s+transition)", q, re.I):
+        return None
+    return _finding(
+        "backside_reflection", "warn", ["The question names a substrate that is transparent over at least part of the usual range."],
+        "That backside reflections are a likely error source to rule out.", "That they are the cause in your measurement.",
+        ["Built-in rule: agent_core/expert/se.py backside", "Ellipsometry Agent Training Guide (group draft), section 15.3"], {},
+        "On a transparent substrate, light reflected from the backside can reach the detector and spoil the fit. Suppress it "
+        "(roughen or blacken the backside, use backside tape or a wedged substrate) or include it in the model, then refit.")
+
+
 def unsupported_claim(text, uniqueness_asked=False):
     """Why a model-written statement may not be shown, or None. Same rules as the two checks above.
     uniqueness_asked: the question's own claim was just rejected, so no statement may affirm it, with or without naming the MSE.
@@ -249,4 +283,7 @@ def unsupported_claim(text, uniqueness_asked=False):
         if re.search(r"\bcauchy\b", sentence, re.I) and re.search(r"(?<!non)(?<!non-)\babsorbing|\bopaque|\bmetal", sentence, re.I) \
                 and not re.search(_NOT + r"|urbach|weakly|partially|extend|convert|replace|instead|unless|only", sentence, re.I):
             return "A transparent Cauchy model (k = 0) is not justified over an absorbing range."
+        m = re.search(_DIRECT, sentence, re.I)
+        if m and not re.search(_NOT, sentence[:m.end()], re.I):
+            return "Ellipsometry does not measure thickness directly; thickness comes from fitting a model."
     return None

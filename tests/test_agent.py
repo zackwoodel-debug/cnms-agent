@@ -172,6 +172,31 @@ r = T.explain_error("Built stack could not be loaded: boom")
 check("explain_error finds a ModalFit server.py message", r["found_in_code"]
       and any("server.py" in m["where"] for m in r["matches"]), r)
 check("explain_error: nonsense is not matched", not T.explain_error("purple monkey dishwasher banana")["found_in_code"])
+if T._universe_db().is_file():
+    r = T.search_calculated_db("AlN")
+    check("calculated DB: AlN found, labelled as calculated", r["ok"] and "mp" in r["records_per_source"]
+          and "not measurements" in r["summary"] and r["measured_optical_datasets"], r)
+    check("calculated DB: element system works", T.search_calculated_db("N-Al")["ok"])
+    for f in ("MgO", "AlN", "Ga2O3", "SiO2", "TiO2", "Si-O"):        # a cut-off JSON result makes qwen2.5:14b answer in Thai
+        n = len(T.compact(T.search_calculated_db(f)))
+        check(f"calculated DB: {f} result fits the model's limit whole ({n} chars)", n < config.CFG["llm"]["tool_result_chars"])
+check("calculated DB: SQL-like input refused", not T.search_calculated_db("AlN' or 1=1 --")["ok"])
+check("misfit warning: first rise after a good fit, not a poor start",
+      T._misfit_rise([0, 1, 2, 3], [3.9, 0.5, 0.4, 2.0]) == 3 and T._misfit_rise([0, 1], [3, 3]) is None
+      and T._misfit_rise([0, 1], [0.5, 0.6]) is None)
+check("stability sentence for a GNoME-only record",
+      "negative means stable" in T._top_sentence(("gnome", "x1", "AB", 1, None, None, -0.02), {}))
+check("growth: non-ellipsometry file refused", not T.track_insitu_growth(__file__, "a", "b")["ok"])
+if T._universe_db().is_file():
+    import glob
+    se = (glob.glob(str(Path.home() / "**/*.SE"), recursive=False) or [None])[0]
+    r = T.track_insitu_growth(se or "/nonexistent/x.SE", "Unobtainium/nk/x", "Si/nk/Franta-25C")
+    check("growth: unknown optical key is an error, not an exit", not r["ok"], r)
+check("growth: missing file refused", not T.track_insitu_growth("/nonexistent/run.iSE", "a", "b")["ok"])
+os.environ["CNMS_VLLM_API_KEY"] = "test-key"
+check("chat sends the CNMS server key from the environment", AG.Agent().client.api_key == "test-key")
+del os.environ["CNMS_VLLM_API_KEY"]
+check("chat without a key still works with local Ollama", AG.Agent().client.api_key == "ollama")
 check("compact truncates", len(T.compact({"x": "y" * 9000}, 500)) <= 520)
 check("text tool calls parsed", len(AG._text_tool_calls(
     '{"name":"scan_hardware","arguments":{}}\n{"name":"scan_hardware","argu')) == 1)

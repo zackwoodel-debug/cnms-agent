@@ -9,6 +9,8 @@ import math
 import os
 import re
 import shutil
+import sqlite3
+import importlib.util
 import tempfile
 import time
 import warnings
@@ -540,11 +542,134 @@ def explain_error(error_text) -> dict:
     return {"ok": True, "found_in_code": True, "matches": out, "hints": hints}
 
 
+# ── 8. search_calculated_db / 9. track_insitu_growth (materials_universe.db, read-only) ──
+
+def _universe_db():
+    return Path(config.CFG["paths"].get("materials_universe") or os.environ.get("MATERIALS_UNIVERSE_DB")
+                or Path.home() / "Desktop/OX/materials_universe.db").expanduser()
+
+
+_UNIVERSE_HELP = "set paths.materials_universe in config.yaml (or MATERIALS_UNIVERSE_DB) to the materials_universe.db file"
+
+
+def search_calculated_db(formula, limit=5) -> dict:
+    db = _universe_db()
+    if not db.is_file():
+        return _err(f"calculated database not found at {db}", fix=_UNIVERSE_HELP)
+    q = (formula or "").strip()
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9-]{0,39}", q):
+        return _err("give a reduced formula like AlN or Ga2O3, or an element system like Al-N")
+    col = "chemsys" if "-" in q else "formula"
+    if col == "chemsys":
+        q = "-".join(sorted(q.split("-")))
+    limit = max(1, min(int(limit or 5), 20))
+    con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+    try:
+        counts = dict(con.execute(f"select source, count(*) from unified_index where {col} = ? group by source", (q,)).fetchall())
+        rows = con.execute(f"""select source, source_id, formula, space_group_number, band_gap, e_above_hull,
+                                      decomposition_energy_per_atom from unified_index where {col} = ?
+                               order by coalesce(e_above_hull, decomposition_energy_per_atom, 9), band_gap is null
+                               limit ?""", (q, limit)).fetchall()
+        methods = dict(con.execute("select source, method || ', licence ' || licence from data_sources").fetchall())
+        eps = con.execute("""select material_id, formula, round(e_total, 2), round(e_electronic, 2), round(band_gap, 2),
+                                    round(energy_above_hull, 3) from mp_materials where formula = ? and e_total is not null
+                             order by energy_above_hull limit 3""", (q,)).fetchall() if col == "formula" else []
+        optics = con.execute("""select substr(page, 6, length(page) - 9), form, temperature_C from optical_pages
+                                where formula = ? order by temperature_C is not null, page limit 8""",
+                             (q,)).fetchall() if col == "formula" else []
+    finally:
+        con.close()
+    if not counts:
+        return _err(f"no calculated records for {q}",
+                    fix="use the reduced formula with elements as written by the sources (e.g. AlN, Al2O3), or an element system like Al-N")
+    return {"ok": True,
+            "summary": f"{sum(counts.values())} calculated records for {q}, from {len(counts)} sources. These are DFT "
+                       "calculations, not measurements; PBE-type band gaps are usually below the measured gap. "
+                       + _top_sentence(rows[0], methods),
+            "records_per_source": counts,
+            # whole results only: a cut-off JSON result made qwen2.5:14b answer in Thai, so no empty or repeated fields
+            "most_stable_records": [{k: v for k, v in {"source": s_, "id": i, "formula": f if col == "chemsys" else None,
+                                                       "space_group": sg, "band_gap_eV": g, "e_above_hull_eV_per_atom": h,
+                                                       "gnome_decomposition_eV_per_atom": d}.items() if v is not None}
+                                    for s_, i, f, sg, g, h, d in rows],
+            "methods": {s_: methods.get(s_) for s_ in dict.fromkeys(r_[0] for r_ in rows)},
+            "permittivity_mp": [{"id": i, "eps_total": e, "eps_electronic": ee, "band_gap_eV": g,
+                                 "e_above_hull_eV_per_atom": h} for i, f, e, ee, g, h in eps],
+            "measured_optical_datasets": [{"key": k, "form": fm, "temperature_C": None if t is None else round(t)}
+                                          for k, fm, t in optics],
+            "database": str(db)}
+
+
+def _top_sentence(row, methods):
+    src, i, f, _, gap, hull, dec = row
+    gap = "unknown" if gap is None else f"{gap:.2f} eV"
+    if hull is not None:
+        stab = f"{hull:.3f} eV/atom above the convex hull ({'stable: the lowest-energy known phase' if hull <= 1e-3 else 'not the lowest-energy phase'})"
+    else:
+        stab = "no hull energy" if dec is None else f"GNoME decomposition energy {dec:.3f} eV/atom (negative means stable)"
+    return f"Most stable record: {f} {i} from {src} ({methods.get(src, 'method unknown')}), band gap {gap}, {stab}."
+
+
+def _misfit_rise(t, m):
+    """Time of the first misfit above 1 deg after a good fit; a poor start (before growth) is not a warning."""
+    low = np.flatnonzero(np.asarray(m) <= 1.0)
+    return next((round(float(t[i]), 1) for i in range(low[0] + 1, len(m)) if m[i] > 1.0), None) if len(low) else None
+
+
+_growth = None
+
+
+def _growth_module():
+    global _growth
+    if _growth is None:
+        path = _universe_db().parent / "universe" / "growth.py"
+        spec = importlib.util.spec_from_file_location("ox_growth", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _growth = mod
+    return _growth
+
+
+def track_insitu_growth(file_path, film, substrate, fit_density=False) -> dict:
+    """Fit thickness (and optionally film density) against time from a saved CompleteEASE .SE or .iSE file."""
+    path = Path(str(file_path or "")).expanduser()
+    if path.suffix.lower() not in (".se", ".ise") or not path.is_file():
+        return _err(f"not a readable .SE or .iSE file: {path}", fix="give the full path of a CompleteEASE .SE or .iSE file on this computer")
+    if not _universe_db().is_file():
+        return _err(f"calculated database not found at {_universe_db()}", fix=_UNIVERSE_HELP)
+    G = _growth_module()
+    try:
+        stack = G.build(film, substrate)
+        times = G.ce_convert.read_ce(str(path)).get("time")
+        n = 1 if times is None else len(times)
+        every = max(1, -(-n // 40))    # shortcut: at most ~40 spectra so a chat answer takes under a minute; use growth.py for every spectrum
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rows, angle, note = G.track_file(str(path), stack, 2000.0, 200.0 if every > 1 else 50.0, bool(fit_density), every)
+    except (Exception, SystemExit) as e:     # growth.py exits with a message for an unknown dataset key
+        return _err(f"{type(e).__name__}: {e}", fix="film and substrate are optical dataset keys such as AlN/nk/Beliaev1 and "
+                    "Si/nk/Franta-25C; search_calculated_db lists them under measured_optical_datasets")
+    t, d, m, f = rows.T
+    out = {"ok": True,
+           "summary": f"{len(rows)} spectra at {angle:.1f} deg: thickness {d[0]:.0f} to {d[-1]:.0f} A, "
+                      f"misfit {m[0]:.2f} to {m[-1]:.2f} deg (largest {m.max():.2f}).",
+           "spectra_used": f"{len(rows)} of {n}", "time_note": note,
+           "growth_rate_A_per_s": round(float(np.polyfit(t, d, 1)[0]), 4) if len(rows) > 1 else None,
+           "misfit_rose_above_1deg_at_s": _misfit_rise(t, m),
+           "samples": [{"t_s": round(float(a), 1), "thickness_A": round(float(b), 1), "misfit_deg": round(float(c), 2),
+                        **({"void_fraction": round(float(e), 2)} if fit_density else {})}
+                       for a, b, c, e in rows[np.linspace(0, len(rows) - 1, min(8, len(rows))).astype(int)]],
+           "how_to_read": "Misfit rising means the film no longer matches a single smooth uniform layer of these optics; "
+                          "it does not say why. Check against AFM or XRD before calling it film quality."}
+    return out
+
+
 # ── registry, schemas, truncation ───────────────────────────────────────────
 
 TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_qcm_sweep,
                                  search_materials_db, build_or_explain_slab_model,
-                                 lab_setup_and_troubleshooting, explain_error)}
+                                 lab_setup_and_troubleshooting, explain_error,
+                                 search_calculated_db, track_insitu_growth)}
 
 _S, _N, _I = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 
@@ -573,6 +698,13 @@ SCHEMAS = [
         {"topic": _S}, ["topic"]),
     _fn("explain_error", "Paste a MultiMULES, nanovna, filexfer, woollam or ModalFit error message; finds the source line that raised it and the code around it, so you can say what it means and how to fix it.",
         {"error_text": _S}, ["error_text"]),
+    _fn("search_calculated_db", "Read-only lookup in the 7.6-million-record calculated database (Materials Project, Alexandria, GNoME, JARVIS): band gap, stability, permittivity and the measured optical datasets for one formula or element system.",
+        {"formula": {"type": "string", "description": "reduced formula like AlN or Ga2O3, or element system like Al-N"}}, ["formula"]),
+    _fn("track_insitu_growth", "Fit film thickness (and optionally density) against time from a saved CompleteEASE .SE or .iSE ellipsometry file. Read-only; never touches the instrument.",
+        {"file_path": _S, "film": {"type": "string", "description": "optical dataset key, e.g. AlN/nk/Beliaev1"},
+         "substrate": {"type": "string", "description": "optical dataset key, e.g. Si/nk/Franta-25C"},
+         "fit_density": {"type": "boolean", "description": "also fit the fraction of empty space in the film"}},
+        ["file_path", "film", "substrate"]),
 ]
 
 

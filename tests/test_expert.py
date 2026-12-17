@@ -1070,9 +1070,82 @@ class LocalOnly(unittest.TestCase):
         body = sent[-1][1]
         self.assertEqual((body["options"]["num_gpu"], body["format"], body["stream"]), (0, {"type": "object"}, False))
         self.assertNotIn("tools", body)
+        c._post = lambda path, body: sent.append((path, body)) or (
+            {} if path == "/api/show" else {"embeddings": [[0.0]]} if path == "/api/embed" else {"message": {"content": "{}"}, "done_reason": "stop"})
+        with mock.patch.dict(os.environ, {"CNMS_EXPERT_GPU": "1"}):      # opt-in on a machine with a GPU
+            c.chat_json("m", "sys", {"q": 1}, {"type": "object"})
+            c.embed("e", ["x"])
+        chat, embed = [b for p, b in sent if p == "/api/chat"][-1], [b for p, b in sent if p == "/api/embed"][-1]
+        self.assertNotIn("num_gpu", chat["options"])
+        self.assertNotIn("num_gpu", embed["options"])
 
 
 # ── isolation and HTTP routes ────────────────────────────────────────────────
+class Eval(unittest.TestCase):
+    def test_score_needs_every_expected_idea_in_shown_statements(self):
+        from agent_core.expert.__main__ import score
+        result = {"answer": [{"text": "No. Thickness is obtained by fitting a layered optical model."}],
+                  "withheld": [{"text": "Ellipsometry measures thickness directly."}]}
+        self.assertEqual(score(result, ["fit", ["model", "layer"]]), [])
+        self.assertEqual(score(result, ["directly"]), ["directly"])             # withheld text does not count
+        self.assertEqual(score({"answer": []}, ["fit"]), ["fit"])                 # abstained: nothing shown
+        # gpt-oss writes non-breaking hyphens and narrow spaces
+        self.assertEqual(score({"answer": [{"text": "Use the Tauc\u2011Lorentz model; 4.45\u202feV"}]}, ["tauc-lorentz", "4.45 ev"]), [])
+
+
+class ApprovedServer(unittest.TestCase):
+    """Opt-in: Expert answers from an approved CNMS server (e.g. vLLM with gpt-oss-120b); search stays on this computer."""
+
+    def setUp(self):
+        p = mock.patch.dict(config.CFG["expert"], {"chat_base_url": "https://vllm.example.org/v1",
+                                                   "chat_model": "openai/gpt-oss-120b"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_off_by_default(self):
+        with mock.patch.dict(config.CFG["expert"], {"chat_base_url": ""}):
+            self.assertIs(type(ollama.client()), ollama.Ollama)
+
+    def test_answers_go_to_the_server_and_search_stays_local(self):
+        c = ollama.client()
+        self.assertIsInstance(c, ollama.Remote)
+        self.assertEqual(c.model, "openai/gpt-oss-120b")
+        self.assertTrue(c.base.startswith("http://127.0.0.1"), c.base)      # embeddings: Ollama on this computer
+        sent = []
+        c._remote_open = lambda req, timeout=None: sent.append(req) or io.BytesIO(json.dumps(
+            {"choices": [{"message": {"content": '{"a": 1}'}, "finish_reason": "stop"}]}).encode())
+        with mock.patch.dict(os.environ, {"CNMS_VLLM_API_KEY": "k123"}):
+            self.assertEqual(c.chat_json("local-name", "sys", {"q": 1}, {"type": "object"}), '{"a": 1}')
+        req, body = sent[0], json.loads(sent[0].data)
+        self.assertEqual(req.full_url, "https://vllm.example.org/v1/chat/completions")
+        self.assertEqual(body["model"], "openai/gpt-oss-120b")
+        self.assertEqual(body["response_format"]["json_schema"]["schema"], {"type": "object"})
+        self.assertEqual(req.get_header("Authorization"), "Bearer k123")
+
+    def test_cut_off_answer_is_an_error(self):
+        c = ollama.client()
+        c._remote_open = lambda req, timeout=None: io.BytesIO(json.dumps(
+            {"choices": [{"message": {"content": '{"a"'}, "finish_reason": "length"}]}).encode())
+        with self.assertRaises(ollama.OllamaError):
+            c.chat_json("m", "sys", {}, {"type": "object"})
+
+    def test_local_answer_cut_off_by_token_limit_is_named(self):
+        c = ollama.Ollama("http://127.0.0.1:1")
+        c._post = lambda path, body: {} if path == "/api/show" else {"message": {"content": '{"claims": ['}, "done_reason": "length"}
+        with self.assertRaisesRegex(ollama.OllamaError, "ran out of tokens"):
+            c.chat_json("m", "sys", {}, {"type": "object"})
+
+    def test_unencrypted_server_refused(self):
+        with mock.patch.dict(config.CFG["expert"], {"chat_base_url": "http://vllm.example.org/v1"}):
+            with self.assertRaises(ollama.OllamaError):
+                ollama.client()
+
+    def test_search_stays_local_when_chat_moves_to_the_server(self):
+        with mock.patch.dict(config.CFG["llm"], {"base_url": "https://vllm.example.org/v1"}), \
+                mock.patch.dict(config.CFG["expert"], {"ollama_url": "http://localhost:11434"}):
+            self.assertEqual(ollama.Ollama().base, "http://127.0.0.1:11434")
+
+
 class Isolation(unittest.TestCase):
     def test_expert_process_never_loads_hardware_shell_or_tool_code(self):
         code = (
@@ -1739,6 +1812,22 @@ class SEWorkflow(Base):
             self.assertTrue(se.asks_uniqueness(q), q)
         for q in ("What does a low MSE mean for a fit?", "How do I get a good fit?"):
             self.assertFalse(se.asks_uniqueness(q), q)
+
+    def test_thickness_is_never_called_directly_measured(self):
+        for q in ("Does ellipsometry measure film thickness directly?", "Can SE directly measure thickness?", "Is thickness measured directly by ellipsometry?"):
+            self.assertTrue(se.asks_direct_thickness(q), q)
+        for q in ("How do I measure thickness with ellipsometry?", "What does XRR measure?"):
+            self.assertFalse(se.asks_direct_thickness(q), q)
+        self.assertIn("model", se.direct_thickness()["statement"])
+        self.assertTrue(se.unsupported_claim("Ellipsometry measures film thickness directly for very thin films."))
+        self.assertIsNone(se.unsupported_claim("Ellipsometry does not measure thickness directly; it is fitted."))
+
+    def test_transparent_substrate_warns_about_backside_reflections(self):
+        for q in ("I am measuring a film on a glass substrate and the fit is poor.", "SE of ZnO on sapphire", "film on fused silica, Psi looks odd"):
+            self.assertIn("backside", se.backside(q)["statement"], q)
+        for q in ("SiO2 on silicon", "a glass transition in my polymer film", "My quartz crystal shows a -25 Hz frequency shift",
+                  "QCM on an AT-cut quartz sensor", "quartz resonator damping"):
+            self.assertIsNone(se.backside(q), q)
 
     def test_a_citation_must_contain_what_the_statement_says(self):
         bad = "Turn the polarizer calibration wheel clockwise before opening the shutter."
