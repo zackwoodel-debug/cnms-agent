@@ -26,3 +26,4 @@ multimules.conf
 
 # Expert mode: your documents and the generated full-text index stay on this machine
 /expert_data/
+nemotron_smoke.py

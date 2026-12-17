@@ -1,0 +1,5 @@
+- [x] T1 recreate 5 views in cnms.agent, counts match
+- [x] T2 tests: same results PG vs SQLite, fallback on dead DSN, stale copy ignored (red)
+- [x] T3 migrate script writes <schema>._source; re-run agent
+- [x] T4 psycopg install + connect() Postgres path with fallback (green)
+- [x] Checkpoint: both test files pass, Postgres up and down; ship review

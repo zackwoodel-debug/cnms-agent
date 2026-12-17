@@ -238,6 +238,59 @@ check("dashboard status lists allowed models", st["models"] == config.CFG["llm"]
 resp = d.post("/api/chat", json={"messages": [{"role": "user", "content": "yo"}]})
 check("dashboard chat streams", json.loads(resp.data.decode().splitlines()[0])["delta"] == "echo:yo")
 
+# ── materials DB on Postgres (SPEC.md): same answers, SQLite fallback, stale copy ignored ──
+import sqlite3                                                            # noqa: E402
+import materials_service as MS                                           # noqa: E402
+def _search():
+    r = T.search_materials_db("trichlorobenzene", "QCM")
+    return [(h["material_id"], h.get("name")) for h in r.get("results", [])], r.get("top_match_detail")
+os.environ["CNMS_PG_DSN"] = "off"
+lite = _search()
+check("pg off: search uses SQLite", isinstance(MS.connect(), sqlite3.Connection))
+os.environ["CNMS_PG_DSN"] = "host=127.0.0.1 port=1 dbname=cnms connect_timeout=2"
+check("pg unreachable: falls back to SQLite", isinstance(MS.connect(), sqlite3.Connection) and _search() == lite)
+with tempfile.NamedTemporaryFile(suffix=".sqlite") as f:
+    sqlite3.connect(f.name).close()
+    os.environ["CNMS_PG_DSN"] = "dbname=cnms"
+    check("pg copy of another release is not used", isinstance(MS.connect(Path(f.name)), sqlite3.Connection))
+try:
+    import psycopg
+    psycopg.connect(MS.PG_DEFAULT, connect_timeout=2).close()
+    pg_up = True
+except Exception as e:                                                   # no driver or no server: say so, do not fail
+    pg_up, why = False, e
+def _no_time(x):                                                         # set_at is the clock, not the data
+    return ({k: _no_time(v) for k, v in x.items() if k != "set_at"} if isinstance(x, dict)
+            else [_no_time(v) for v in x] if isinstance(x, list) else x)
+def _fresh(dsn):                                                          # empty the caches so each backend really answers
+    os.environ["CNMS_PG_DSN"] = dsn
+    MS._CATALOG.clear(); MS._CACHE.clear()
+    cat = MS._catalog()
+    ids = sorted(cat["by_id"])[:: max(1, len(cat["by_id"]) // 5)][:5]
+    return {"search": _search(), "catalog": cat["by_id"], "order": MS._snapshot_info(MS.resolved_path()).get("materials"),
+            "variants": [MS.variants(cat["by_id"][i]["name"]) for i in ids],
+            "layers": _no_time([MS.material_layer({"material_id": i}) for i in ids]), "substrate": MS.default_substrate()}
+if pg_up:
+    c = MS.connect()
+    check("pg on: search uses Postgres", not isinstance(c, sqlite3.Connection)); c.close()
+    on, off = _fresh(MS.PG_DEFAULT), _fresh("off")
+    for k in on:
+        check("pg on: same %s as SQLite" % k, on[k] == off[k], k)
+    os.environ["CNMS_PG_DSN"] = MS.PG_DEFAULT
+    c = MS.connect()
+    try:
+        c.execute("SELECT no_such_column FROM materials")
+        check("pg: bad query raises sqlite3.DatabaseError", False)
+    except sqlite3.DatabaseError:
+        check("pg: bad query raises sqlite3.DatabaseError", True)
+    lite_cols = [r[1] for r in sqlite3.connect(MS.resolved_path().as_uri() + "?mode=ro", uri=True).execute("PRAGMA table_info(materials)")]
+    check("pg: PRAGMA table_info gives SQLite's columns", sorted(r[1] for r in c.execute("PRAGMA table_info(materials)")) == sorted(lite_cols))
+    check("pg: PRAGMA on a missing table is empty", not c.execute("PRAGMA table_info(no_such_table)").fetchall())
+    c.close()
+else:
+    print("SKIP  Postgres half of the materials tests: %s" % why)
+os.environ.pop("CNMS_PG_DSN")
+
 print("%d passed, %d failed" % (ok[0], fail[0]))
 sys.stdout.flush()
 os._exit(1 if fail[0] else 0)          # bridge threads block a normal exit

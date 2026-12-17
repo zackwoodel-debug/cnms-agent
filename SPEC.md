@@ -1,0 +1,78 @@
+# SPEC: unified CNMS materials database in PostgreSQL
+
+Status: draft 2026-12-17. Source of the ask: CNMS collaborator email ("PostgreSQL alone while developing; later
+Postgres for the metadata catalog + S3 for files").
+
+## 1. Objective
+
+One local Postgres database, `cnms`, holding the materials data the agent and the OX analysis use, so that
+(a) the agent searches one place, and (b) the later move to "Postgres catalog + S3 files" is a path-to-key swap,
+not a redesign. Users: Zack now; CNMS staff through the agent later.
+
+Decisions (2026-12-17):
+- One schema per source, copied as-is. No merging of rows across sources yet.
+- Existing DBs `matnexus`, `highk`, `cnms_fom`, `cnms_m8` stay separate and untouched.
+- `materials_universe.db` goes in whole (all tables).
+- Agent materials search reads Postgres; falls back to the SQLite file when Postgres is unreachable.
+- Raw files (CIFs, downloads, scans) stay on disk; Postgres stores their paths only.
+
+| Schema | Source | Size at source | State |
+|---|---|---|---|
+| `agent` | `cnms-agent/database/materials-db-v0.22.0.sqlite` | 300 MB | **done**: 10 tables + 5 views, counts match; agent search reads it |
+| `universe` | `OX/materials_universe.db` (SQLite, ~90 tables) | 41 GB | gated on disk (see Boundaries) |
+| `oxides` | `OX/data/db/oxides.duckdb` | 10 GB | gated on disk |
+| `catalog` | new: one view over the three, formula → source, id, key properties | — | after the copies |
+
+Acceptance criteria:
+1. Every copied table has the same row count as its source (the script exits 1 otherwise).
+2. The 5 agent views (`spr_data`, `xrr_data`, `optical_summary`, `material_summary`, `consensus_summary`) exist in
+   `cnms.agent` and return the same row counts as in SQLite.
+3. `search_materials_db` returns the same top results from Postgres as from SQLite for the queries in
+   `tests/test_agent.py`, and still works with Postgres stopped.
+4. Sources are never written to (opened read-only).
+
+## 2. Commands
+
+```bash
+# copy one source into one schema (read-only source; --replace drops only that schema)
+cd ~/Desktop/OX && uv run python ~/cnms-agent/migrate_to_postgres.py <file> <schema> [--replace]
+psql -d cnms -c '\dn+'                                  # schemas and sizes
+unset CNMS_EXPERT_GPU; python tests/test_expert.py && python tests/test_agent.py   # in conda env cnms-agent
+```
+
+## 3. Project structure
+
+- `migrate_to_postgres.py`: generic copier (SQLite or DuckDB → one schema), row-count check. Exists.
+- `database/views_postgres.sql`: the 5 agent views rewritten for Postgres (new).
+- `modalfit_chat/materials_service.py`: `connect()` chooses Postgres (`CNMS_PG_DSN`, default `dbname=cnms`) or
+  SQLite; its 14 queries move to placeholders and catalog lookups that work on both.
+- `CNMS_PG_DSN` env var: default `dbname=cnms`; `off` = SQLite only. The Postgres copy is used only when its
+  `agent._source` row names the same release file and SHA-256 as the current SQLite release. Default DSN
+  `dbname=cnms user=cnms_reader` (SELECT-only role). `cnms` uses C collation so text sorts as in SQLite.
+
+## 4. Code style
+
+Follow the repo: small functions, one-line why-comments, `shortcut:` markers for known limits. No ORM.
+Driver: `psycopg` 3 (new dependency, approved 2026-12-17), imported lazily like `openai` in `agent.py`.
+
+## 5. Testing
+
+- Tests first (`/agent-skills:test`): add checks to `tests/test_agent.py` for criteria 2 and 3: same results on
+  Postgres and SQLite, and SQLite fallback when the DSN points at a dead port. Skip the Postgres half when
+  Postgres is not running, and say so in the output.
+- No real hardware in tests (existing rule).
+
+## 6. Boundaries
+
+- Always: open sources read-only; check row counts; keep the SQLite fallback working.
+- Ask first: the `universe` and `oxides` copies. Free disk is 66 GB and Postgres will need roughly 1.2–1.5x the
+  source size (about 50–60 GB for `universe`, 15–30 GB for `oxides`). Both together likely do not fit until about
+  42 GB is freed (the two APFS clones of `OX.zip`, in Downloads and Dropbox, share those blocks). Also ask before
+  pushing, touching the other four Postgres DBs, or adding indexes beyond the primary keys.
+- Never: write to the source files, drop a schema other than the one named, commit DSNs with passwords, IPs or
+  the CompleteEASE host.
+
+Lesson: the DuckDB copier skips SQLite generated columns (now reported as NOT COPIED); `database/views_postgres.sql`
+recreates them. Rebuild agent: migrate_to_postgres.py ... agent --replace, then psql -d cnms -f database/views_postgres.sql.
+
+Out of scope now: S3, row-level merging across sources, multi-user Postgres roles, Open WebUI.

@@ -3,3 +3,4 @@
 -r modalfit_chat/requirements.txt
 openai>=1.40      # Ollama's OpenAI-compatible endpoint
 pyyaml>=6
+psycopg[binary]>=3.2   # optional: materials search reads the Postgres copy (SPEC.md); without it, SQLite

@@ -49,6 +49,7 @@ Three jobs:
 from __future__ import annotations
 
 import contextlib
+import functools
 import csv
 import hashlib
 import io
@@ -140,9 +141,57 @@ def resolved_path() -> Path:
     return rp
 
 
-def connect(path: Optional[Path] = None) -> sqlite3.Connection:
-    """Read-only, lock-free connection to an immutable release file."""
+ENV_PG = "CNMS_PG_DSN"   # Postgres copy of the release (SPEC.md); "off" = SQLite only
+PG_DEFAULT = "dbname=cnms user=cnms_reader"   # SELECT-only role: read-only is enforced, not just defaulted
+
+
+class _PG:
+    """A psycopg connection that takes this module's SQLite dialect: ? parameters and PRAGMA table_info."""
+    # shortcut: assumes no ? or % inside SQL string literals and unquoted PRAGMA names (true of every query here);
+    # move the queries to %s placeholders if one ever needs them
+
+    def __init__(self, conn):
+        self._c = conn
+
+    def execute(self, sql: str, params=()):
+        import psycopg
+        m = re.fullmatch(r"\s*PRAGMA table_info\((\w+)\)\s*", sql)
+        try:
+            if m:   # same column positions as SQLite: r[1] is the column name
+                return self._c.execute("SELECT ordinal_position, column_name FROM information_schema.columns "
+                                       "WHERE table_schema = current_schema() AND table_name = %s", (m[1],))
+            return self._c.execute(sql.replace("%", "%%").replace("?", "%s"), params)
+        except psycopg.Error as exc:   # callers catch sqlite3 errors
+            raise sqlite3.DatabaseError(str(exc)) from exc
+
+    def close(self):
+        self._c.close()
+
+
+@functools.lru_cache(maxsize=8)
+def _sha_of(path: str, mtime_ns: int, size: int) -> str:
+    return _sha256(Path(path))   # once per file version, not per connection
+
+
+def connect(path: Optional[Path] = None):
+    """Read-only connection to a release: its Postgres copy when that is reachable and made from this
+    exact file, otherwise the immutable SQLite file itself."""
     path = path or resolved_path()
+    dsn = os.environ.get(ENV_PG, PG_DEFAULT)
+    if dsn != "off":
+        pg = None
+        try:
+            import psycopg
+            pg = psycopg.connect(dsn, autocommit=True, connect_timeout=2,
+                                 options="-c search_path=agent -c default_transaction_read_only=on")
+            st = path.stat()
+            if pg.execute("SELECT file, sha256 FROM _source").fetchone() == (
+                    path.name, _sha_of(str(path), st.st_mtime_ns, st.st_size)):
+                return _PG(pg)
+        except Exception:   # no driver, no server or no copy: use SQLite
+            pass
+        if pg is not None:
+            pg.close()
     uri = path.as_uri() + "?mode=ro&immutable=1"
     return sqlite3.connect(uri, uri=True)
 
@@ -797,8 +846,8 @@ def _catalog() -> dict:
             if mid in mats:
                 mats[mid]["n_datasets"] = n
         for mid, d, x, nu in conn.execute(
-                "SELECT material_id, MAX(density_g_cm3 IS NOT NULL), MAX(xray_sld IS NOT NULL), "
-                "MAX(neutron_sld IS NOT NULL) FROM physical_properties GROUP BY material_id"):
+                "SELECT material_id, MAX(CASE WHEN density_g_cm3 IS NOT NULL THEN 1 ELSE 0 END), MAX(CASE WHEN xray_sld IS NOT NULL THEN 1 ELSE 0 END), "
+                "MAX(CASE WHEN neutron_sld IS NOT NULL THEN 1 ELSE 0 END) FROM physical_properties GROUP BY material_id"):
             if mid in mats:
                 mats[mid].update(has_density=bool(d), has_xray_sld=bool(x), has_neutron_sld=bool(nu))
         for mid, flag in _all_flags(conn):
@@ -1007,7 +1056,7 @@ def material_layer(body: dict) -> dict:
 
         variant_rows = conn.execute(
             "SELECT dataset_label, COUNT(*), MIN(wavelength_nm), MAX(wavelength_nm), "
-            "SUM(k IS NULL), MIN(temperature_c), MAX(temperature_c), MIN(source_id) "
+            "COUNT(*) - COUNT(k), MIN(temperature_c), MAX(temperature_c), MIN(source_id) "
             "FROM optical_dispersion WHERE material_id = ? AND n IS NOT NULL "
             "GROUP BY dataset_label ORDER BY dataset_label", (material_id,)).fetchall()
         labels = [r[0] for r in variant_rows]
