@@ -719,7 +719,7 @@ SCHEMAS = [
         ["file_path", "film", "substrate"]),
     _fn("search_catalog", "Find a formula (any element order) in the CNMS catalog: lab DB, energies computed here with run_scf, 1.35M oxide structures and 7.6M calculated entries.",
         {"formula": _S, "limit": _I}, ["formula"]),
-    _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks a real catalog structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes. Results are stored; a repeat request returns the stored result (cached).",
+    _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks the most stable Materials Project structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes. Results are stored; a repeat request returns the stored result (cached).",
         {"formula": _S, "source": _S, "source_id": _S}, ["formula"]),
 ]
 

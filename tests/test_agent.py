@@ -297,8 +297,8 @@ names = {s_["function"]["name"] for s_ in T.SCHEMAS}
 check("qe tools have schemas", {"search_catalog", "run_scf"} <= names and {"search_catalog", "run_scf"} <= set(T.TOOLS))
 r = T.run_tool("search_catalog", {"formula": "BeO", "limit": 50})
 check("search_catalog finds BeO structures", r.get("ok") and any(x["origin"] == "oxides" for x in r["results"]), r)
-r = T.run_tool("run_scf", {"source": "MP", "source_id": "mp-2352722"})
-check("run_scf refusal comes back as an error, not a crash", r.get("ok") is False and "Al" in str(r), r)
+r = T.run_tool("run_scf", {"source": "MP", "source_id": "mp-1018659"})
+check("run_scf refusal comes back as an error, not a crash", r.get("ok") is False and "Ce" in str(r), r)
 r = T.run_tool("run_scf", {"formula": "BeO", "ecutwfc": 30, "ecutrho": 240})
 check("run_scf through the agent converges", r.get("converged") is True and r.get("energy_ry", 0) < 0, r)
 import psycopg                                                            # noqa: E402

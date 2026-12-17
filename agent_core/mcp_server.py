@@ -60,8 +60,8 @@ def search_materials(formula: str, limit: int = 20) -> list[dict]:
 @server.tool()
 def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: float = 88, ecutrho: float = 704,
             kspacing: float = 0.4) -> dict:
-    """Run a Quantum ESPRESSO SCF. Give a formula (the smallest Materials Project cell with a structure is used,
-    else the smallest from any source), or source and source_id of an 'oxides' row from search_materials.
+    """Run a Quantum ESPRESSO SCF. Give a formula (the most stable Materials Project structure is
+    used, lowest energy above hull, reported as e_above_hull; else the smallest cell from any source), or source and source_id of an 'oxides' row from search_materials.
     PBE with PseudoDojo pseudopotentials, smearing so metals converge too. Returns total energy (Ry and eV),
     whether SCF converged, iterations, wall time, k-point grid and the run folder. Small cells only. Every finished
     run is stored in the database; the same input again is answered from there (cached: true) without rerunning.
@@ -80,10 +80,15 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
         if by_id:
             row = c.execute("SELECT source, source_id, cif FROM oxides.structures WHERE source = %s AND source_id = %s "
                             "AND cif IS NOT NULL", (source, source_id)).fetchone()
-        else:   # smallest cell = fewest atoms, Materials Project first
-            row = c.execute("SELECT m.source, m.source_id, s.cif FROM oxides.materials m JOIN oxides.structures s "
-                            "USING (source, source_id) WHERE catalog.formula_key(m.reduced_formula) = catalog.formula_key(%s) "
-                            "AND s.cif IS NOT NULL ORDER BY m.source <> 'MP', m.volume NULLS LAST LIMIT 1", (formula,)).fetchone()
+        else:   # the most stable Materials Project structure; else the smallest cell from any source
+            row, hull = _most_stable_mp(c, formula), None
+            if row:
+                row, hull = row[:3], row[3]
+            else:
+                row = c.execute("SELECT m.source, m.source_id, s.cif FROM oxides.materials m JOIN oxides.structures s "
+                                "USING (source, source_id) WHERE catalog.formula_key(m.reduced_formula) = "
+                                "catalog.formula_key(%s) AND s.cif IS NOT NULL ORDER BY m.volume NULLS LAST LIMIT 1",
+                                (formula,)).fetchone()
     if not row:
         raise ValueError(f"structure {source} {source_id} not found in oxides.structures" if by_id
                          else f"no structure for {formula} in oxides.structures")
@@ -92,7 +97,7 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
     max_atoms = int(_env("QE_MAX_ATOMS", 16))
     if len(atoms) > max_atoms:
         raise ValueError(f"{len(atoms)} atoms is more than QE_MAX_ATOMS={max_atoms}")
-    pseudo_dir = Path(_env("QE_PSEUDO_DIR", Path.home() / "Desktop/OX/qe_phase_followup/beo_pilot/pseudo")).expanduser()
+    pseudo_dir = Path(_env("QE_PSEUDO_DIR", Path.home() / "cnms-agent/data/pseudo_dojo_pbe_sr_std")).expanduser()
     elements = sorted(set(atoms.get_chemical_symbols()))
     missing = [e for e in elements if not (pseudo_dir / f"{e}_std.upf").is_file()]
     if missing:
@@ -110,7 +115,8 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
         row = c.execute("SELECT " + ", ".join(_STORED) + " FROM computed.qe_runs WHERE input_sha256 = %s AND converged "
                         "ORDER BY id DESC LIMIT 1", (sha,)).fetchone()
     if row:
-        return {**_result(dict(zip(_STORED, row))), "cached": True, "stored": True}
+        return {**_result(dict(zip(_STORED, row))), "cached": True, "stored": True,
+                **({} if by_id else {"e_above_hull": hull})}
     if not _RUN_LOCK.acquire(blocking=False):
         raise ValueError("another SCF is running; try again when it finishes")
     try:
@@ -139,6 +145,8 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
            "scf_iterations": int(iters[1]) if iters else None, "wall_s": round(time.time() - t, 1),
            "input_sha256": sha, "run_dir": str(run_dir), "host": socket.gethostname()}
     out = {**_result(rec), "ok": proc.returncode == 0 and bool(energy), "returncode": proc.returncode, "cached": False}
+    if not by_id:
+        out["e_above_hull"] = hull
     if energy:   # finished runs are kept, converged or not; only converged ones are reused
         try:
             with psycopg.connect(_env("CNMS_PG_WRITE_DSN", "dbname=cnms user=cnms_writer"), connect_timeout=5) as c:
@@ -149,6 +157,29 @@ def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: f
         except psycopg.Error as e:   # the result still goes back to the caller; say why it was not kept
             out["stored"], out["store_error"] = False, str(e).splitlines()[0]
     return out
+
+
+def _mp_new_id(old: str) -> str:
+    """Materials Project's new ids are the old number in base 26, 'a' = 0, eight letters: mp-1143 = mp-aaaaabrz."""
+    n, s = int(old.removeprefix("mp-")), ""
+    for _ in range(8):
+        n, r = divmod(n, 26)
+        s = chr(97 + r) + s
+    return "mp-" + s
+
+
+def _most_stable_mp(c, formula):
+    """(source, source_id, cif, e_above_hull) of the MP structure with the lowest energy above hull, or None."""
+    rows = c.execute("SELECT m.source_id, s.cif FROM oxides.materials m JOIN oxides.structures s USING (source, source_id) "
+                     "WHERE m.source = 'MP' AND catalog.formula_key(m.reduced_formula) = catalog.formula_key(%s) "
+                     "AND s.cif IS NOT NULL", (formula,)).fetchall()
+    ids = {_mp_new_id(sid): (sid, cif) for sid, cif in rows if re.fullmatch(r"mp-\d+", sid)}
+    hull = dict(c.execute("SELECT source_id, e_above_hull FROM universe.unified_index WHERE source = 'mp' "
+                          "AND source_id = ANY(%s) AND e_above_hull IS NOT NULL", (list(ids),)).fetchall())
+    if not hull:
+        return None
+    best = min(hull, key=hull.get)
+    return ("MP", *ids[best], hull[best])
 
 
 def _result(r: dict) -> dict:

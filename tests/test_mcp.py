@@ -46,7 +46,7 @@ check("search: rejects non-formula text", "formula" in refused(S.search_material
 
 # run_scf refusals
 check("scf: unknown id refused", "not found" in refused(S.run_scf, source="MP", source_id="mp-0"))
-check("scf: element without pseudopotential refused", "Al" in refused(S.run_scf, source="MP", source_id="mp-2352722"))
+check("scf: element without pseudopotential refused", "Ce" in refused(S.run_scf, source="MP", source_id="mp-1018659"))
 os.environ["QE_MAX_ATOMS"] = "1"
 check("scf: too many atoms refused", "atoms" in refused(S.run_scf, source="MP", source_id="mp-1778"))
 os.environ.pop("QE_MAX_ATOMS")
@@ -78,8 +78,9 @@ except psycopg.Error:
 
 # formula only: the tool picks a real structure, so a model cannot invent ids
 res2 = S.run_scf(formula="OBe", ecutwfc=30, ecutrho=240)
-check("scf by formula: picks a catalog structure and converges",
-      res2.get("converged") is True and res2.get("source") and res2.get("source_id") and res2.get("formula") == "BeO", res2)
+check("scf by formula: picks the most stable structure (wurtzite BeO) and converges",
+      res2.get("converged") is True and res2.get("source_id") == "mp-2542" and res2.get("e_above_hull") == 0, res2)
+check("mp id conversion: mp-1143 is mp-aaaaabrz", S._mp_new_id("mp-1143") == "mp-aaaaabrz")
 check("scf: needs a formula or a source id", "formula" in refused(S.run_scf))
 
 # the MCP protocol itself
