@@ -23,8 +23,23 @@ def env(name, args):
 
 
 tools = {t.name for t in asyncio.run(I.server.list_tools())}
-check("tools listed, no hardware tool", tools == {"ask_instrument_rag", "validate_instrument_params", "fit_qcm_growth",
-                                                    "build_slab_model"}, tools)
+check("tools listed: four technique agents, no hardware tool", tools == {
+    "ask_se", "ask_xrr", "ask_nr", "ask_qcm", "ask_instrument_rag", "validate_instrument_params", "fit_qcm_growth",
+    "build_slab_model"}, tools)
+
+from agent_core.expert import workflow  # noqa: E402
+seen = []
+def fake_run(question, request=None, **kw):
+    seen.append((request or {}).get("technique"))
+    yield {"type": "expert", "result": {"state": "answered", "answer": [{"text": "x"}], "citations": [], "retrieval": {}}}
+real, workflow.run = workflow.run, fake_run
+for name, tech in (("ask_se", "SE"), ("ask_xrr", "XRR"), ("ask_nr", "NR"), ("ask_qcm", "QCM")):
+    e = env(name, {"query": "what limits the fit?"})
+    check(f"{name} pins the technique to {tech}", seen[-1] == tech and e["status"] == "ok"
+          and e["provenance"].get("technique") == tech, (seen[-1:], e))
+env("ask_instrument_rag", {"query": "XRR and NR on the same film?"})
+check("ask_instrument_rag leaves the technique to detection", seen[-1] is None, seen[-1:])
+workflow.run = real
 e = env("validate_instrument_params", {"check": "specular_q", "params": {
     "angle_deg": 1.0, "convention": "theta", "wavelength_angstrom": 1.5406}})
 check("specular_q: Q computed for theta=1 deg, Cu K-alpha", e["status"] == "ok" and

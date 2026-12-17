@@ -27,6 +27,8 @@ SYSTEM = (
     "ellipsometry file and help with lab setup. "
     "To compute a total energy with Quantum ESPRESSO, call run_scf with the formula, only when the user asks to "
     "run a calculation; report the energy, convergence, k-grid, which structure it used and every warning. "
+    "For how-to, settings or interpretation questions about one technique call its expert: ask_se, ask_xrr, "
+    "ask_nr or ask_qcm, and cite what it returns. "
     "For cutoffs call recommended_cutoffs; for other QE input settings call ask_dft_docs and quote it. To check an angle, wavelength, Q or QCM "
     "frequency shift call validate_instrument_params. Never state a constant or setting no tool returned. "
     "For calculated band gap, stability or permittivity of a formula, call search_calculated_db and say the "

@@ -12,8 +12,9 @@ from agent_core import tools as T
 from agent_core.expert import checks, se
 from agent_core.expert_mcp import env, expert_tool
 
-server = MCPServer("cnms-instrument", instructions="Characterization expert for SE, XRR, NR and QCM: ask_instrument_rag "
-                   "gives cited answers from the indexed manuals and SOPs; validate_instrument_params checks numbers "
+server = MCPServer("cnms-instrument", instructions="Characterization experts, one per technique: ask_se, ask_xrr, ask_nr, "
+                   "ask_qcm give cited answers from that technique's manuals and SOPs (ask_instrument_rag for questions "
+                   "spanning techniques); validate_instrument_params checks numbers "
                    "before a measurement or fit. Every tool answers {status, summary, data, provenance, warnings}.")
 
 CHECKS = {"specular_q": checks.specular_q, "xrr_ras": checks.xrr_ras, "nr_data": checks.nr_data,
@@ -24,22 +25,49 @@ def _cited(r):
     return sorted({f"{c.get('title')} {c.get('locator') or ''}".strip() for c in r.get("citations", [])})
 
 
-@expert_tool(server, summary=lambda r: f"{r['state']}: {len(r['answer'])} statements, {len(r['citations'])} citations",
-             provenance=lambda r: {"citations": _cited(r), "retrieval": r.get("retrieval", {}).get("mode")})
-def ask_instrument_rag(query: str) -> dict:
-    """Ask the instrument expert (SE, XRR, NR, QCM). Answers only from the indexed manuals, SOPs and group guides,
-    with citations, and runs the physics checks on any numbers in the question. state is answered, blocked
-    (a check failed or evidence is missing) or abstained (the documents do not say). Takes up to a minute."""
+def _summary(r):
+    return f"{r['state']}: {len(r['answer'])} statements, {len(r['citations'])} citations"
+
+
+def _ask(query, technique=None):
+    """Expert mode on one question; technique pins the documents and checks to SE, XRR, NR or QCM."""
     from agent_core.expert import workflow
     if not isinstance(query, str) or not 2 <= len(query) <= 2000:
         raise ValueError("query must be 2-2000 characters")
-    for event in workflow.run(query):
+    for event in workflow.run(query, request={"technique": technique} if technique else None):
         if event["type"] == "error":
             return {"ok": False, "error": event["message"]}
         if event["type"] == "expert":
             r = event["result"]
-            return {**r, "warnings": r.get("retrieval", {}).get("warnings", []) + ([r["notice"]] if r.get("notice") else [])}
+            return {**r, "technique": technique,
+                    "warnings": r.get("retrieval", {}).get("warnings", []) + ([r["notice"]] if r.get("notice") else [])}
     return {"ok": False, "error": "the expert gave no answer"}
+
+
+def _technique_agent(tech, about):
+    def agent(query: str) -> dict:
+        return _ask(query, tech)
+    agent.__name__ = f"ask_{tech.lower()}"
+    agent.__doc__ = (f"Ask the {tech} expert ({about}). Answers only from the indexed {tech} manuals, SOPs and group "
+                     f"guides, with citations, and runs the {tech} physics checks on any numbers in the question. "
+                     "state is answered, blocked (a check failed or evidence is missing) or abstained (the documents "
+                     "do not say). Takes up to a minute.")
+    return expert_tool(server, summary=_summary, provenance=lambda r: {
+        "technique": tech, "citations": _cited(r), "retrieval": r.get("retrieval", {}).get("mode")})(agent)
+
+
+ask_se = _technique_agent("SE", "spectroscopic ellipsometry: CompleteEASE, Psi/Delta, optical models, n and k")
+ask_xrr = _technique_agent("XRR", "X-ray reflectivity: Q, angles, footprint, density, roughness, Rigaku data")
+ask_nr = _technique_agent("NR", "neutron reflectometry: SLD, Q resolution, refnx, beamline data")
+ask_qcm = _technique_agent("QCM", "quartz crystal microbalance: Sauerbrey, overtones, dissipation, viscoelastic films")
+
+
+@expert_tool(server, summary=_summary,
+             provenance=lambda r: {"citations": _cited(r), "retrieval": r.get("retrieval", {}).get("mode")})
+def ask_instrument_rag(query: str) -> dict:
+    """Ask the instrument experts a question that spans several techniques (for example XRR and NR on one film);
+    for one technique use ask_se, ask_xrr, ask_nr or ask_qcm. Cited answers and physics checks, as those do."""
+    return _ask(query)
 
 
 @expert_tool(server, summary=lambda r: f"{r.get('check')}: {r.get('status')}"

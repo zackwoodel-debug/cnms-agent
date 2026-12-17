@@ -686,6 +686,17 @@ def recommended_cutoffs(formula, level="normal") -> dict:
     return M.recommended_cutoffs(formula, level)
 
 
+def _technique(tech):
+    def ask(query) -> dict:
+        from agent_core import instrument_server as I
+        return I._ask(query, tech)
+    ask.__name__ = f"ask_{tech.lower()}"
+    return ask
+
+
+ask_se, ask_xrr, ask_nr, ask_qcm = (_technique(t) for t in ("SE", "XRR", "NR", "QCM"))
+
+
 def validate_instrument_params(check, params=None) -> dict:
     from agent_core import instrument_server as I
     return I.validate_instrument_params(check, params or {})
@@ -697,7 +708,8 @@ TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_
                                  search_materials_db, build_or_explain_slab_model,
                                  lab_setup_and_troubleshooting, explain_error,
                                  search_calculated_db, track_insitu_growth, search_catalog, run_scf,
-                                 ask_dft_docs, recommended_cutoffs, validate_instrument_params)}
+                                 ask_dft_docs, recommended_cutoffs, validate_instrument_params,
+                                 ask_se, ask_xrr, ask_nr, ask_qcm)}
 
 _S, _N, _I = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 
@@ -739,6 +751,10 @@ SCHEMAS = [
         {"formula": _S, "source": _S, "source_id": _S, "ecutwfc": _N, "ecutrho": _N}, ["formula"]),
     _fn("recommended_cutoffs", "PseudoDojo cutoff hints for a formula: ecutwfc and ecutrho in Ry to pass to run_scf. level: low, normal (default) or high.",
         {"formula": _S, "level": _S}, ["formula"]),
+    *(_fn(f"ask_{t.lower()}", f"Ask the {t} expert ({about}): cited answers from the {t} manuals and SOPs plus {t} physics checks. Quote its citations.",
+          {"query": _S}, ["query"]) for t, about in (
+        ("SE", "spectroscopic ellipsometry"), ("XRR", "X-ray reflectivity"),
+        ("NR", "neutron reflectometry"), ("QCM", "quartz crystal microbalance"))),
     _fn("ask_dft_docs", "Search the Quantum ESPRESSO pw.x input reference and PseudoDojo cutoff hints per element. Returns cited excerpts; quote them.",
         {"query": _S}, ["query"]),
     _fn("validate_instrument_params", "Check measurement numbers before use. check: specular_q (angle_deg, convention theta|2theta, wavelength_angstrom), qcm_sauerbrey (delta_f_hz, delta_f_kind, overtone, baseline, medium, film, dissipation, calibration), nr_data, xrr_ras, se_psi_delta. Missing inputs are listed, never guessed.",

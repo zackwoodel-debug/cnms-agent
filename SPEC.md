@@ -166,7 +166,7 @@ Two MCP servers, one per expert, both answering `{status, summary, data, provena
 | Server | Port | Tools |
 |---|---|---|
 | DFT & catalog `agent_core/mcp_server.py` | 8765 | search_materials, run_scf (warns below PseudoDojo 'normal' cutoff hints), ask_dft_rag |
-| Instruments `agent_core/instrument_server.py` | 8766 | ask_instrument_rag (Expert mode workflow), validate_instrument_params (checks.*, se.*), fit_qcm_growth, build_slab_model |
+| Instruments `agent_core/instrument_server.py` | 8766 | ask_se, ask_xrr, ask_nr, ask_qcm (one agent per technique: Expert mode with the technique pinned), ask_instrument_rag (several techniques), validate_instrument_params (checks.*, se.*), fit_qcm_growth, build_slab_model |
 
 - Document search reuses the SQLite hybrid index (no pgvector). DFT index: `expert_data/dft_index.sqlite` from
   `expert_data/sources_dft` (INPUT_PW 7.5 + PseudoDojo hint table; manifest copy in `examples/`).

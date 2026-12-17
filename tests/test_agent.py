@@ -295,6 +295,8 @@ os.environ.pop("CNMS_PG_DSN")
 os.environ.setdefault("QE_RUN_DIR", str(TMP / "qe_runs"))
 names = {s_["function"]["name"] for s_ in T.SCHEMAS}
 check("qe tools have schemas", {"search_catalog", "run_scf"} <= names and {"search_catalog", "run_scf"} <= set(T.TOOLS))
+check("technique agents have schemas", {"ask_se", "ask_xrr", "ask_nr", "ask_qcm"} <= names and
+      {"ask_se", "ask_xrr", "ask_nr", "ask_qcm"} <= set(T.TOOLS))
 check("expert tools have schemas", {"ask_dft_docs", "validate_instrument_params"} <= names <= set(T.TOOLS) | names
       and {"ask_dft_docs", "validate_instrument_params"} <= set(T.TOOLS))
 r = T.run_tool("validate_instrument_params", {"check": "specular_q", "params": {"angle_deg": 1, "convention": "theta",
