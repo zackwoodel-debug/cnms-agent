@@ -48,24 +48,36 @@ def search_materials(formula: str, limit: int = 20) -> list[dict]:
 
 
 @server.tool()
-def run_scf(source: str, source_id: str, ecutwfc: float = 88, ecutrho: float = 704, kspacing: float = 0.4) -> dict:
-    """Run a Quantum ESPRESSO SCF on a catalog structure (source and source_id from search_materials).
+def run_scf(formula: str = "", source: str = "", source_id: str = "", ecutwfc: float = 88, ecutrho: float = 704,
+            kspacing: float = 0.4) -> dict:
+    """Run a Quantum ESPRESSO SCF. Give a formula (the smallest Materials Project cell with a structure is used,
+    else the smallest from any source), or source and source_id of an 'oxides' row from search_materials.
     PBE with PseudoDojo pseudopotentials, smearing so metals converge too. Returns total energy (Ry and eV),
     whether SCF converged, iterations, wall time, k-point grid and the run folder. Small cells only.
     kspacing is the k-point spacing in 1/Angstrom with the 2*pi factor (smaller = denser grid)."""
     import ase.io
-    if not (isinstance(source, str) and isinstance(source_id, str) and 0 < len(source) <= 40 and 0 < len(source_id) <= 100):
+    by_id = bool(source and source_id)
+    if by_id and not (isinstance(source, str) and isinstance(source_id, str) and len(source) <= 40 and len(source_id) <= 100):
         raise ValueError("source and source_id must be short strings from search_materials")
+    if not by_id and not (isinstance(formula, str) and len(formula) <= 64 and _FORMULA.fullmatch(formula)):
+        raise ValueError("give a chemical formula (e.g. BeO), or source and source_id from search_materials")
     if not (10 <= ecutwfc <= 200 and 4 * ecutwfc <= ecutrho <= 12 * ecutwfc):
         raise ValueError("need 10 <= ecutwfc <= 200 Ry and ecutrho between 4x and 12x ecutwfc")
     if not 0.1 <= kspacing <= 1.0:
         raise ValueError("need 0.1 <= kspacing <= 1.0 (1/Angstrom, 2*pi included)")
     with _connect() as c:
-        row = c.execute("SELECT cif FROM oxides.structures WHERE source = %s AND source_id = %s AND cif IS NOT NULL",
-                        (source, source_id)).fetchone()
+        if by_id:
+            row = c.execute("SELECT source, source_id, cif FROM oxides.structures WHERE source = %s AND source_id = %s "
+                            "AND cif IS NOT NULL", (source, source_id)).fetchone()
+        else:   # smallest cell = fewest atoms, Materials Project first
+            row = c.execute("SELECT m.source, m.source_id, s.cif FROM oxides.materials m JOIN oxides.structures s "
+                            "USING (source, source_id) WHERE catalog.formula_key(m.reduced_formula) = catalog.formula_key(%s) "
+                            "AND s.cif IS NOT NULL ORDER BY m.source <> 'MP', m.volume NULLS LAST LIMIT 1", (formula,)).fetchone()
     if not row:
-        raise ValueError(f"structure {source} {source_id} not found in oxides.structures")
-    atoms = ase.io.read(io.StringIO(row[0]), format="cif")
+        raise ValueError(f"structure {source} {source_id} not found in oxides.structures" if by_id
+                         else f"no structure for {formula} in oxides.structures")
+    source, source_id = row[0], row[1]
+    atoms = ase.io.read(io.StringIO(row[2]), format="cif")
     max_atoms = int(_env("QE_MAX_ATOMS", 16))
     if len(atoms) > max_atoms:
         raise ValueError(f"{len(atoms)} atoms is more than QE_MAX_ATOMS={max_atoms}")
@@ -104,7 +116,7 @@ def run_scf(source: str, source_id: str, ecutwfc: float = 88, ecutrho: float = 7
             "energy_ry": float(energy[-1]) if energy else None,
             "energy_ev": round(float(energy[-1]) * 13.605693123, 6) if energy else None,
             "scf_iterations": int(iters[1]) if iters else None, "wall_s": round(time.time() - t, 1),
-            "nat": len(atoms), "formula": atoms.get_chemical_formula(), "kpoints": kgrid[1] if kgrid else None,
+            "nat": len(atoms), "formula": atoms.get_chemical_formula(), "source": source, "source_id": source_id, "kpoints": kgrid[1] if kgrid else None,
             "run_dir": str(run_dir), "returncode": proc.returncode}
 
 

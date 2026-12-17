@@ -291,6 +291,17 @@ else:
     print("SKIP  Postgres half of the materials tests: %s" % why)
 os.environ.pop("CNMS_PG_DSN")
 
+# ── catalog + Quantum ESPRESSO tools (shared with agent_core/mcp_server.py) ──
+os.environ.setdefault("QE_RUN_DIR", str(TMP / "qe_runs"))
+names = {s_["function"]["name"] for s_ in T.SCHEMAS}
+check("qe tools have schemas", {"search_catalog", "run_scf"} <= names and {"search_catalog", "run_scf"} <= set(T.TOOLS))
+r = T.run_tool("search_catalog", {"formula": "BeO", "limit": 50})
+check("search_catalog finds BeO structures", r.get("ok") and any(x["origin"] == "oxides" for x in r["results"]), r)
+r = T.run_tool("run_scf", {"source": "MP", "source_id": "mp-2352722"})
+check("run_scf refusal comes back as an error, not a crash", r.get("ok") is False and "Al" in str(r), r)
+r = T.run_tool("run_scf", {"formula": "BeO", "ecutwfc": 30, "ecutrho": 240})
+check("run_scf through the agent converges", r.get("converged") is True and r.get("energy_ry", 0) < 0, r)
+
 print("%d passed, %d failed" % (ok[0], fail[0]))
 sys.stdout.flush()
 os._exit(1 if fail[0] else 0)          # bridge threads block a normal exit

@@ -664,12 +664,24 @@ def track_insitu_growth(file_path, film, substrate, fit_density=False) -> dict:
     return out
 
 
+# ── 10. search_catalog / 11. run_scf (same code as agent_core/mcp_server.py; Postgres + Quantum ESPRESSO) ──
+
+def search_catalog(formula, limit=10) -> dict:
+    from agent_core import mcp_server as M          # lazy: needs mcp and ase installed
+    return {"ok": True, "results": M.search_materials(formula, limit)}
+
+
+def run_scf(formula="", source="", source_id="", ecutwfc=88, ecutrho=704, kspacing=0.4) -> dict:
+    from agent_core import mcp_server as M
+    return M.run_scf(formula, source, source_id, ecutwfc, ecutrho, kspacing)
+
+
 # ── registry, schemas, truncation ───────────────────────────────────────────
 
 TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_qcm_sweep,
                                  search_materials_db, build_or_explain_slab_model,
                                  lab_setup_and_troubleshooting, explain_error,
-                                 search_calculated_db, track_insitu_growth)}
+                                 search_calculated_db, track_insitu_growth, search_catalog, run_scf)}
 
 _S, _N, _I = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 
@@ -705,6 +717,10 @@ SCHEMAS = [
          "substrate": {"type": "string", "description": "optical dataset key, e.g. Si/nk/Franta-25C"},
          "fit_density": {"type": "boolean", "description": "also fit the fraction of empty space in the film"}},
         ["file_path", "film", "substrate"]),
+    _fn("search_catalog", "Find a formula (any element order) in the CNMS catalog: lab DB, 1.35M oxide structures and 7.6M calculated entries. Rows with origin 'oxides' have a structure that run_scf can use.",
+        {"formula": _S, "limit": _I}, ["formula"]),
+    _fn("run_scf", "Run a Quantum ESPRESSO SCF (PBE, PseudoDojo) and return the total energy. Give just the formula; the tool picks a real catalog structure and says which. Only give source and source_id if the user named one. Small cells only; takes seconds to minutes.",
+        {"formula": _S, "source": _S, "source_id": _S}, ["formula"]),
 ]
 
 

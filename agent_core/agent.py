@@ -25,6 +25,8 @@ SYSTEM = (
     "for the NanoVNA, run SOL calibration, take QCM sweeps, search the materials database, "
     "build slab models, look up calculated band gaps and stability, follow film thickness in a saved "
     "ellipsometry file and help with lab setup. "
+    "To compute a total energy with Quantum ESPRESSO, call run_scf with the formula, only when the user asks to "
+    "run a calculation; report the energy, convergence, k-grid and which structure it used. "
     "For calculated band gap, stability or permittivity of a formula, call search_calculated_db and say the "
     "values are calculated, not measured. For thickness or growth rate from a saved .SE or .iSE file, call "
     "track_insitu_growth with the file path and the film and substrate optical dataset keys. "

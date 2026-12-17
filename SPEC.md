@@ -90,7 +90,8 @@ the catalog and get a real QE SCF result for it, locally now, on the CNMS VM lat
 ## Tools
 - `search_materials(formula, limit=20)`: rows of `catalog.materials` whose `formula_key` matches (any element order).
   Read-only role `cnms_reader`; limit capped at 200; formula must look like a formula.
-- `run_scf(source, source_id, ecutwfc=88, ecutrho=704, kspacing=0.4)`: takes the CIF from `oxides.structures`, writes a pw.x input
+- `run_scf(formula | source+source_id, ecutwfc=88, ecutrho=704, kspacing=0.4)`: with a formula it picks the smallest
+  Materials Project cell (else smallest from any source) so a model cannot invent ids; takes the CIF from `oxides.structures`, writes a pw.x input
   (smearing `mv` 0.01 Ry so metals converge too; k-points from `kspacing` in 1/Å with the 2π factor; ASE's own spacing omits 2π), runs pw.x, returns energy (Ry, eV),
   converged, SCF iterations, wall time, k-grid and the run folder. Refuses: unknown id, an element with no pseudopotential,
   more than `QE_MAX_ATOMS` atoms. One run at a time; killed after `QE_TIMEOUT` seconds.
@@ -120,3 +121,6 @@ both tools are listed and callable through the MCP protocol (`call_tool`).
 Always: validate every argument; keep runs small; never overwrite a run folder. Ask first: more pseudopotentials,
 running on the VM, exposing HTTP beyond 127.0.0.1. Never: shell strings built from tool input, write access to Postgres.
 Known limits: only Be and O have pseudopotentials locally; structures come from `oxides.structures` only.
+
+The agent (`agent_core/tools.py`) exposes the same two functions as `search_catalog` and `run_scf`; tested end to end
+with qwen2.5:14b-8k ("Run a QE SCF on BeO" -> run_scf(formula=BeO) -> mp-1794, -61.159 Ry, 2.7 s).
