@@ -157,3 +157,20 @@ and to tools (catalog, lab data, run_scf). SE first; the others as Aiden's docum
 
 ## D. DFPT
 A tool for dielectric constants, phonons and band gap (reusing the OX DFPT pipeline), stored like A.
+
+## SPEC 4: Expert MCP servers (2026-12-17)
+
+Two MCP servers, one per expert, both answering `{status, summary, data, provenance, warnings}`
+(`agent_core/expert_mcp.py`: `expert_tool` decorator, `ask_corpus` retrieval). Python callers still get plain results.
+
+| Server | Port | Tools |
+|---|---|---|
+| DFT & catalog `agent_core/mcp_server.py` | 8765 | search_materials, run_scf (warns below PseudoDojo 'normal' cutoff hints), ask_dft_rag |
+| Instruments `agent_core/instrument_server.py` | 8766 | ask_instrument_rag (Expert mode workflow), validate_instrument_params (checks.*, se.*), fit_qcm_growth, build_slab_model |
+
+- Document search reuses the SQLite hybrid index (no pgvector). DFT index: `expert_data/dft_index.sqlite` from
+  `expert_data/sources_dft` (INPUT_PW 7.5 + PseudoDojo hint table; manifest copy in `examples/`).
+- Cutoff hints: `<QE_PSEUDO_DIR>/hints.json`, .djrepo hints of ONCVPSP-PBE-SR @ 823b18f matched to each `<El>_std.psp8` by MD5.
+- No hardware tools and no database writes from the instrument server (writes are layer B's explicit Save).
+- Settings: `.env` (template `.env.example`), loaded by `manage_experts.sh start|stop|status` (pid files, logs in data/run).
+- Orchestrator system prompt for Open WebUI: `docs/orchestrator_prompt.md`.

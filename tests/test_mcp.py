@@ -89,6 +89,30 @@ check("mcp: both tools listed", tools >= {"search_materials", "run_scf"}, tools)
 out = asyncio.run(S.server.call_tool("search_materials", {"formula": "BeO", "limit": 3}))
 check("mcp: call_tool returns rows", not out.is_error and "BeO" in str(out.content), out)
 
+# expert template (SPEC 4): every tool answers {status, summary, data, provenance, warnings}
+import json  # noqa: E402
+def env(name, args):
+    r = asyncio.run(S.server.call_tool(name, args))
+    return json.loads(r.content[0].text)
+e = env("search_materials", {"formula": "BeO", "limit": 3})
+check("envelope: search has the five keys", set(e) == {"status", "summary", "data", "provenance", "warnings"}, e)
+check("envelope: search ok with rows and its database named", e["status"] == "ok" and len(e["data"]) == 3
+      and "catalog" in str(e["provenance"]), e)
+e = env("search_materials", {"formula": "not a formula"})
+check("envelope: bad input is status error, not a crash", e["status"] == "error" and "formula" in e["summary"], e)
+e = env("run_scf", {"formula": "BeO", "ecutwfc": 30, "ecutrho": 240})
+check("envelope: low-cutoff run_scf is warn, cached, provenance has the input hash", e["status"] == "warn" and e["data"]["cached"] is True
+      and len(e["provenance"].get("input_sha256", "")) == 64, e)
+check("cache: 30 and 30.0 are the same input", S.run_scf(formula="BeO", ecutwfc=30.0, ecutrho=240.0)["cached"] is True)
+check("cutoff hint: 30 Ry is flagged below the PseudoDojo normal hint", any("PseudoDojo" in w for w in e["warnings"]), e)
+check("cutoff hint: default 88 Ry for BeO gives no warning", not S._cutoff_warnings(["Be", "O"], 88), S._cutoff_warnings(["Be", "O"], 88))
+e = env("ask_dft_rag", {"query": "ecutrho default value for norm-conserving pseudopotentials"})
+check("dft rag: returns cited excerpts", e["status"] == "ok" and e["data"]["excerpts"]
+      and all(x.get("title") and x.get("text") for x in e["data"]["excerpts"]), e)
+check("dft rag: finds the INPUT_PW ecutrho entry", any("ecutrho" in x["text"] for x in e["data"]["excerpts"]), e)
+e = env("ask_dft_rag", {"query": "PseudoDojo hint for Zn"})
+check("dft rag: finds the Zn cutoff hint row", any("| Zn |" in x["text"] for x in e["data"]["excerpts"]), e)
+
 _cleanup()
 print("%d passed, %d failed" % (ok[0], fail[0]))
 sys.exit(1 if fail[0] else 0)

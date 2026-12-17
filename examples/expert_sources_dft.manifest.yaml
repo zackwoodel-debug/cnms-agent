@@ -1,0 +1,25 @@
+# DFT expert documents (agent_core.mcp_server ask_dft_rag). Index with:
+#   python -m agent_core.expert index expert_data/sources_dft --index expert_data/dft_index.sqlite
+sources:
+  - id: qe-input-pw-7.5
+    file: qe/INPUT_PW.html
+    title: "Quantum ESPRESSO pw.x input description (INPUT_PW)"
+    source_type: manual
+    collection: physics_software
+    technique: general
+    revision: "INPUT_PW version 7.5"
+    software_package: Quantum ESPRESSO
+    software_version: "7.5"
+    url: https://www.quantum-espresso.org/Doc/INPUT_PW.html
+    accessed: "2026-12-17"
+    scope: "pw.x namelists and cards; the local build is QE 7.6, whose input reference was not published separately"
+  - id: pseudodojo-pbe-sr-std-hints
+    file: pseudodojo_std_hints.md
+    title: "PseudoDojo PBE SR standard table: cutoff hints"
+    source_type: manual
+    collection: physics_software
+    technique: general
+    revision: "ONCVPSP-PBE-SR commit 823b18f"
+    software_package: PseudoDojo
+    url: https://github.com/PseudoDojo/ONCVPSP-PBE-SR
+    accessed: "2026-12-17"
