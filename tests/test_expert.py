@@ -2166,7 +2166,7 @@ class QCMSafety(Base):
             self.assertFalse(checks.asks_polystyrene(q, workflow.detect_scope(q, {}, [])["techniques"], {}), q)
 
     def test_the_defect_numbers_are_what_this_checkout_computes(self):
-        """If this fails because the formula was fixed and reviewed, remove the warning and the manifest tag together."""
+        """Corrected 2026-12-18, not yet reviewed. Once a person has reviewed it, remove the warning and the manifest tag together."""
         sys.path.append(str(ROOT / "modalfit_chat"))
         import physics
         val = lambda **kw: {k: {"value": v} for k, v in kw.items()}
@@ -2174,9 +2174,9 @@ class QCMSafety(Base):
         film = {"role": "layer", "label": "f", "structural": val(thickness=100), "viscoelastic": val(density=1000, modulus_storage=1e9, modulus_loss=0, viscosity=0)}
         sub = {"role": "substrate", "label": "s"}
         f0 = lambda *stack: physics.compute_qcm(list(stack), overtones=[1])[1]["f0"]
-        self.assertAlmostEqual(f0(amb(1e-12, 1e-12), film, sub) - 5e6, -1799, delta=2)
-        self.assertAlmostEqual(f0(amb(1000, 1e-3), sub) - 5e6, -404, delta=2)
-        for n in ("-1799", "-404"):
+        self.assertAlmostEqual(f0(amb(1e-12, 1e-12), film, sub) - 5e6, -56.8, delta=0.5)
+        self.assertAlmostEqual(f0(amb(1000, 1e-3), sub) - 5e6, -716, delta=2)
+        for n in ("-56.8", "-716", "nobody has reviewed"):
             self.assertIn(n, checks.QCM_DEFECT)
 
 

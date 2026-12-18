@@ -114,7 +114,8 @@ class Remote(Ollama):
         self._remote_open = urllib.request.build_opener(_NoRedirect).open    # proxies allowed: ORNL may need one
 
     def chat_json(self, model, system, payload, schema):
-        body = {"model": self.model, "temperature": 0, "seed": 0, "max_tokens": 4000,   # gpt-oss reasons first: leave room
+        body = {"model": self.model, "temperature": 0, "seed": 0,                      # reasoning models think first: leave room
+                "max_tokens": int(config.CFG["expert"].get("max_tokens") or 4000),
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                 "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}}

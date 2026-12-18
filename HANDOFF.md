@@ -339,11 +339,14 @@ Other properties can still be mixed up, so open the cited page.
   as good as at the true value, because the fringes are blurred. 1100 Å was still right. Check such films with another method.
 - The scan only looks inside the thickness bounds, one film at a time. Finding the best match does not validate the model.
 
-**QCM curves are wrong. Do not use a QCM thickness or mass from ModalFit yet**
+**QCM formula corrected 2026-12-18, not yet reviewed. Do not use a QCM thickness or mass from ModalFit yet**
 - `compute_qcm` was compared with textbook limits on 2026-12-15. A rigid film (1000 kg/m³, 100 Å, 1 GPa) should shift each overtone by
   -57 Hz (Sauerbrey); it gives -1799 Hz. Water should give -717 Hz at 5 MHz (Kanazawa); it gives -404 Hz.
 - Two terms look wrong: the film's wave number uses sqrt(ρ/Z) where ω·ρ/Z is expected, and the liquid term divides by 2π where 2 is
-  expected. With both changed in a test, the results match (-60 Hz with air included, and -717 Hz). Not changed in the code: it needs a decision.
+  expected. With both changed in a test, the results match (-60 Hz with air included, and -717 Hz).
+- 2026-12-18: both terms changed in `physics.py` (asked for by the `run_verified_fit_pipeline` spec). It now gives -56.8 Hz and
+  -716 Hz; `tests/test_pipeline.py` and `run_verified_fit_pipeline` check both limits on every run. The Expert warning stays, with the
+  new numbers, until a person reviews the change; then remove it and the manifest tag together. Old file: `backup_2026-12-18/physics.py`.
 
 **CPU-only**
 - Not run. Use section 4.

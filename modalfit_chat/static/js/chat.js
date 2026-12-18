@@ -47,7 +47,7 @@
     history.push({ role: "user", content: text });
     bubble("user", text);
     const out = bubble("assistant", "…");
-    let answer = "", lastTool = null;
+    let answer = "", lastTool = null, report = null;
     send.disabled = true;
     try {
       const resp = await fetch("/api/chat", {
@@ -83,6 +83,10 @@
             pre.textContent = JSON.stringify(ev.result, null, 1).slice(0, 4000);
             lastTool.appendChild(pre);
             if (ev.result && ev.result.ok === false) lastTool.classList.add("chat-tool-failed");
+            if (ev.name === "run_verified_fit_pipeline" && ev.result && ev.result.ui) {
+              report = ev.result.ui.report;
+              loadPipelineStack(ev.result.ui);
+            }
           } else if (ev.type === "error") {
             answer += (answer ? "\n" : "") + ev.message;
             out.textContent = answer;
@@ -98,7 +102,40 @@
     } finally {
       send.disabled = false;
       if (!answer) out.textContent = "(no answer)";
-      history.push({ role: "assistant", content: answer });
+      // the audit report rides along in history so "why is X justified?" can be answered next turn
+      const extra = report ? "\n\n[pipeline report] " + JSON.stringify(report).slice(0, 5000) : "";
+      history.push({ role: "assistant", content: answer + extra });
+    }
+  }
+
+  // run_verified_fit_pipeline: load the built stack into the MODEL/STACK/PARAMETERS/SUBSTRATE panels,
+  // free the fitted parameters, and start the real fit if an active technique has measured data.
+  // Uses app.js globals (applyModelPayload, loadModelState, ...), loaded after this file but before any chat.
+  async function loadPipelineStack(ui) {
+    if (typeof loadModelState !== "function") return;          // page without app.js
+    try {
+      const fd = new FormData();
+      fd.append("file", new Blob([JSON.stringify(ui.model)], { type: "application/json" }), "verified_pipeline.json");
+      const resp = await fetch("/api/model/upload", { method: "POST", body: fd });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || resp.statusText);
+      if ((ui.vary || []).length) {
+        await api("/api/params/update", { method: "POST", body: { updates: ui.vary.map((key) => ({ key, vary: true })) } });
+      }
+      for (const technique of ui.techniques || []) {         // ModalFit starts with every technique off: nothing would plot
+        await api("/api/technique/active", { method: "POST", body: { technique, active: true } });
+      }
+      await loadModelState();
+      await runPredictForActive();
+      const measured = TECHNIQUES.filter((t) => state.techActive[t] && state.expDataMeta[t] && !state.expDataMeta[t].no_fit);
+      if (measured.length) {
+        toast("Stack loaded; fitting the measured " + measured.join(", ") + " data.");
+        document.getElementById("btn-run-fit").click();
+      } else {
+        toast("Verified stack loaded. No measured data in an active panel, so only the synthetic check ran.");
+      }
+    } catch (e) {
+      bubble("assistant", "Could not load the stack into ModalFit: " + e.message).classList.add("chat-error");
     }
   }
 

@@ -333,9 +333,9 @@ def qcm_sauerbrey(inputs):
 _MODALFIT_QCM = ("ModalFit fits QCM as impedance spectra: it loads per-overtone CSV files with frequency, Rs and Xs "
                  "columns, and compute_qcm models each overtone with a Butterworth-Van Dyke circuit and layer impedances. "
                  "It does not read a Δf table or apply a Sauerbrey conversion.")
-QCM_DEFECT = ("Do not rely on a QCM thickness or mass from ModalFit. Its formula, compute_qcm, has a known defect that nobody has reviewed yet: "
-              "a rigid 100 Å film of 1000 kg/m³ gives a shift of -1799 Hz where the Sauerbrey limit is -57 Hz, and water gives -404 Hz "
-              "where the Kanazawa limit is -717 Hz (5 MHz, n = 1).")
+QCM_DEFECT = ("Do not rely on a QCM thickness or mass from ModalFit yet. Its formula, compute_qcm, had a known defect (a rigid 100 Å film "
+              "of 1000 kg/m³ gave -1799 Hz, water -404 Hz). It was corrected on 2026-12-18 and now gives -56.8 Hz where the Sauerbrey "
+              "limit is -57 Hz, and -716 Hz where the Kanazawa limit is -717 Hz (5 MHz, n = 1), but nobody has reviewed the correction yet.")
 _TRUST = re.compile(r"\b(?:trust\w*|rely|reliab\w*|(?:in)?correct\w*|right|(?:in)?accura\w*|(?:in)?valid\w*|believ\w*|wrong|bugs?|defects?"
                     r"|review\w*|verif\w*|report|publish|good enough|safe)\b", re.I)
 _RESULT = re.compile(r"\bmass|\bareal|\bthick|\bhow much\b|[nµμ]g\b", re.I)

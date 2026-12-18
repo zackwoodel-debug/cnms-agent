@@ -1,0 +1,57 @@
+{
+  "_note": "SYNTHETIC records for tests and examples only. Invented values; no lab data, no real files. Not evidence.",
+  "sources": [
+    {"source_id": "SYN-NB-1", "kind": "lab_run", "citation": "SYNTHETIC notebook, PLD-A", "locator": "pages 1-6", "synthetic": true},
+    {"source_id": "SYN-NB-2", "kind": "lab_run", "citation": "SYNTHETIC notebook, sputter-B", "locator": "page 3", "synthetic": true}
+  ],
+  "specimens": [
+    {"specimen_id": "SYN-S1", "film": "AlN", "target_phase": "wurtzite", "substrate": "Si", "substrate_orientation": "(111)", "synthetic": true},
+    {"specimen_id": "SYN-S2", "film": "AlN", "target_phase": "wurtzite", "substrate": "Si", "substrate_orientation": "(111)", "synthetic": true},
+    {"specimen_id": "SYN-S3", "film": "AlN", "target_phase": "wurtzite", "substrate": "Si", "substrate_orientation": "(111)", "synthetic": true},
+    {"specimen_id": "SYN-S4", "film": "AlN", "target_phase": "wurtzite", "substrate": "Si", "substrate_orientation": "(111)", "synthetic": true},
+    {"specimen_id": "SYN-S5", "film": "AlN", "target_phase": "wurtzite", "substrate": "Si", "substrate_orientation": null, "synthetic": true}
+  ],
+  "runs": [
+    {"run_id": "SYN-OK", "specimen_id": "SYN-S1", "source_id": "SYN-NB-1", "status": "completed", "method": "PLD", "instrument_id": "PLD-A", "synthetic": true},
+    {"run_id": "SYN-FAIL", "specimen_id": "SYN-S2", "source_id": "SYN-NB-1", "status": "completed", "method": "PLD", "instrument_id": "PLD-A", "synthetic": true},
+    {"run_id": "SYN-THICK", "specimen_id": "SYN-S3", "source_id": "SYN-NB-1", "status": "completed", "method": "PLD", "instrument_id": "PLD-A", "synthetic": true},
+    {"run_id": "SYN-SPUTTER", "specimen_id": "SYN-S4", "source_id": "SYN-NB-2", "status": "completed", "method": "reactive sputtering", "instrument_id": "sputter-B", "synthetic": true},
+    {"run_id": "SYN-NOORIENT", "specimen_id": "SYN-S5", "source_id": "SYN-NB-1", "status": "completed", "method": "PLD", "instrument_id": "PLD-A", "synthetic": true}
+  ],
+  "quantities": [
+    {"q_id": "OK-T", "run_id": "SYN-OK", "kind": "setpoint", "name": "substrate_heater_setpoint", "value": 800, "unit": "degC"},
+    {"q_id": "OK-F", "run_id": "SYN-OK", "kind": "setpoint", "name": "laser_fluence", "value": 2.0, "unit": "J/cm2"},
+    {"q_id": "OK-P", "run_id": "SYN-OK", "kind": "setpoint", "name": "n2_pressure", "value": 0.01, "unit": "Torr"},
+    {"q_id": "OK-N", "run_id": "SYN-OK", "kind": "setpoint", "name": "pulse_count", "value": 6000, "unit": "1"},
+    {"q_id": "OK-PYRO", "run_id": "SYN-OK", "kind": "observation", "name": "pyrometer_temperature", "value": 742, "unit": "degC", "uncertainty_status": "unknown", "locator": "SYNTHETIC log row 120"},
+    {"q_id": "OK-INSITU", "run_id": "SYN-OK", "kind": "inference", "name": "in_situ_se_thickness", "value": 980, "unit": "angstrom", "model_id": "growth.track", "model_version": "SYNTHETIC-sha-0000"},
+    {"q_id": "OK-XRR", "run_id": "SYN-OK", "kind": "measurement", "name": "xrr_thickness", "value": 1012, "unit": "angstrom", "uncertainty_value": 15, "uncertainty_status": "stated", "uncertainty_basis": "SYNTHETIC fit covariance", "file_uri": "synthetic://SYN-OK/xrr.ras"},
+    {"q_id": "OK-XRD", "run_id": "SYN-OK", "kind": "measurement", "name": "xrd_theta_2theta_phase", "value_text": "wurtzite AlN, only (0002)/(0004) reflections", "file_uri": "synthetic://SYN-OK/xrd.xy"},
+    {"q_id": "OK-RC", "run_id": "SYN-OK", "kind": "measurement", "name": "xrd_rocking_curve_fwhm", "value": 0.9, "unit": "deg", "uncertainty_status": "unknown"},
+
+    {"q_id": "FAIL-T", "run_id": "SYN-FAIL", "kind": "setpoint", "name": "substrate_heater_setpoint", "value": 600, "unit": "degC"},
+    {"q_id": "FAIL-XRD", "run_id": "SYN-FAIL", "kind": "measurement", "name": "xrd_theta_2theta_phase", "value_text": "no AlN reflections", "file_uri": "synthetic://SYN-FAIL/xrd.xy"},
+    {"q_id": "FAIL-XRR", "run_id": "SYN-FAIL", "kind": "measurement", "name": "xrr_thickness", "value": 950, "unit": "angstrom", "uncertainty_status": "unknown"},
+
+    {"q_id": "THICK-T", "run_id": "SYN-THICK", "kind": "setpoint", "name": "substrate_heater_setpoint", "value": 750, "unit": "degC"},
+    {"q_id": "THICK-XRR", "run_id": "SYN-THICK", "kind": "measurement", "name": "xrr_thickness", "value": 1003, "unit": "angstrom", "uncertainty_status": "unknown"},
+
+    {"q_id": "SPUT-XRD", "run_id": "SYN-SPUTTER", "kind": "measurement", "name": "xrd_theta_2theta_phase", "value_text": "wurtzite AlN", "file_uri": "synthetic://SYN-SPUTTER/xrd.xy"},
+    {"q_id": "SPUT-XRR", "run_id": "SYN-SPUTTER", "kind": "measurement", "name": "xrr_thickness", "value": 2970, "unit": "angstrom", "uncertainty_status": "unknown"},
+
+    {"q_id": "NOOR-XRD", "run_id": "SYN-NOORIENT", "kind": "measurement", "name": "xrd_theta_2theta_phase", "value_text": "wurtzite AlN"},
+    {"q_id": "NOOR-XRR", "run_id": "SYN-NOORIENT", "kind": "measurement", "name": "xrr_thickness", "value": 990, "unit": "angstrom", "uncertainty_status": "unknown"}
+  ],
+  "outcomes": [
+    {"outcome_id": "OK-o1", "run_id": "SYN-OK", "claim": "thickness", "result": "success", "basis": ["OK-XRR"]},
+    {"outcome_id": "OK-o2", "run_id": "SYN-OK", "claim": "phase", "result": "success", "basis": ["OK-XRD"]},
+    {"outcome_id": "OK-o3", "run_id": "SYN-OK", "claim": "crystal_quality", "result": "unknown", "basis": ["OK-RC"], "note": "no FWHM limit has been decided"},
+    {"outcome_id": "FAIL-o1", "run_id": "SYN-FAIL", "claim": "phase", "result": "failed", "basis": ["FAIL-XRD"]},
+    {"outcome_id": "FAIL-o2", "run_id": "SYN-FAIL", "claim": "thickness", "result": "success", "basis": ["FAIL-XRR"]},
+    {"outcome_id": "THICK-o1", "run_id": "SYN-THICK", "claim": "thickness", "result": "success", "basis": ["THICK-XRR"]},
+    {"outcome_id": "SPUT-o1", "run_id": "SYN-SPUTTER", "claim": "phase", "result": "success", "basis": ["SPUT-XRD"]},
+    {"outcome_id": "SPUT-o2", "run_id": "SYN-SPUTTER", "claim": "thickness", "result": "success", "basis": ["SPUT-XRR"]},
+    {"outcome_id": "NOOR-o1", "run_id": "SYN-NOORIENT", "claim": "phase", "result": "success", "basis": ["NOOR-XRD"]},
+    {"outcome_id": "NOOR-o2", "run_id": "SYN-NOORIENT", "claim": "thickness", "result": "success", "basis": ["NOOR-XRR"]}
+  ]
+}

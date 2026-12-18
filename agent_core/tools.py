@@ -702,6 +702,24 @@ def validate_instrument_params(check, params=None) -> dict:
     return I.validate_instrument_params(check, params or {})
 
 
+def run_verified_fit_pipeline(**kw) -> dict:
+    from agent_core import pipeline          # imports this module: load on first use
+    return pipeline.run_verified_fit_pipeline(**kw)
+
+
+def find_growth_precedent(film, target_phase=None, substrate=None, substrate_orientation=None, method=None,
+                          instrument_id=None, claims="phase,thickness", include_synthetic=False) -> dict:
+    """Read-only: documented comparable growth runs, or why there are no supported starting conditions."""
+    from agent_core import growth_evidence as GE
+    target = {"film": film, "target_phase": target_phase, "substrate": substrate,
+              "substrate_orientation": substrate_orientation, "method": method, "instrument_id": instrument_id}
+    try:
+        full = GE.find_growth_precedent(target, claims, include_synthetic=bool(include_synthetic))
+        return {"ok": True, **GE.digest(full), "ui": full}     # the full record stays out of the LLM context
+    except GE.EvidenceError as e:
+        return _err(e)
+
+
 # ── registry, schemas, truncation ───────────────────────────────────────────
 
 TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_qcm_sweep,
@@ -709,7 +727,8 @@ TOOLS = {f.__name__: f for f in (scan_hardware, guided_sol_calibration, acquire_
                                  lab_setup_and_troubleshooting, explain_error,
                                  search_calculated_db, track_insitu_growth, search_catalog, run_scf,
                                  ask_dft_docs, recommended_cutoffs, validate_instrument_params,
-                                 ask_se, ask_xrr, ask_nr, ask_qcm)}
+                                 ask_se, ask_xrr, ask_nr, ask_qcm, run_verified_fit_pipeline,
+                                 find_growth_precedent)}
 
 _S, _N, _I = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 
@@ -755,6 +774,24 @@ SCHEMAS = [
           {"query": _S}, ["query"]) for t, about in (
         ("SE", "spectroscopic ellipsometry"), ("XRR", "X-ray reflectivity"),
         ("NR", "neutron reflectometry"), ("QCM", "quartz crystal microbalance"))),
+    _fn("run_verified_fit_pipeline", "Build a stack, load it into ModalFit, fit it and audit the physics in one step: "
+        "synthetic forward-and-recover fit (proves model and solver), NaN/conditioning/degeneracy/energy checks, "
+        "QCM Sauerbrey/Kanazawa references, k>=0, mass balance and the technique experts' opinions. If ModalFit has "
+        "measured data loaded, the real fit then starts in ModalFit. Takes up to a few minutes.",
+        {"substrate_key": {"type": "string", "description": "DB material (e.g. Silicon) or library key: quartz_at_cut, si_native_oxide, si_bare, glass_bk7, fused_silica, gold_on_glass"},
+         "layers_json": {"type": "string", "description": 'JSON list, ambient side first, thickness in nm: [{"material":"SiO2","thickness_nm":100}]. Optional per layer: n, k, density_kg_m3 (e.g. from DFT) or universe_page (optical dataset like AlN/nk/Beliaev1)'},
+         "techniques": {"type": "string", "description": "comma list from SE, XRR, NR, QCM (default SE)"},
+         "algorithm": {"type": "string", "enum": ["L-BFGS-B", "DREAM (emcee)"]},
+         "fit_params": {"type": "string", "description": "comma list of parameter keys to fit, e.g. SiO2:thick,SiO2:rough; default every layer thickness"}},
+        ["substrate_key", "layers_json"]),
+    _fn("find_growth_precedent", "Documented growth runs of a film in a comparable context (same phase, substrate, "
+        "substrate orientation and method), what each demonstrated and with which measurement, failed runs, and the "
+        "evidence still missing. Never a recipe or process window; application FOM is NOT_SCORED. Read-only.",
+        {"film": _S, "target_phase": _S, "substrate": _S, "substrate_orientation": {"type": "string", "description": "e.g. 111 or (0001)"},
+         "method": {"type": "string", "description": "e.g. PLD, MBE, reactive sputtering"}, "instrument_id": _S,
+         "claims": {"type": "string", "description": "comma list from thickness, phase, orientation, crystal_quality, composition, surface_roughness (default phase,thickness)"},
+         "include_synthetic": {"type": "boolean", "description": "only when the user asks for synthetic or demo records"}},
+        ["film"]),
     _fn("ask_dft_docs", "Search the Quantum ESPRESSO pw.x input reference and PseudoDojo cutoff hints per element. Returns cited excerpts; quote them.",
         {"query": _S}, ["query"]),
     _fn("validate_instrument_params", "Check measurement numbers before use. check: specular_q (angle_deg, convention theta|2theta, wavelength_angstrom), qcm_sauerbrey (delta_f_hz, delta_f_kind, overtone, baseline, medium, film, dissipation, calibration), nr_data, xrr_ras, se_psi_delta. Missing inputs are listed, never guessed.",
@@ -799,5 +836,7 @@ def _shrink(x, depth=0):
 def compact(result, limit=None) -> str:
     """Tool result -> short JSON for the LLM context."""
     limit = limit or config.CFG["llm"]["tool_result_chars"]
+    if isinstance(result, dict) and "ui" in result:          # front-end payload (a whole model): not for the LLM
+        result = {k: v for k, v in result.items() if k != "ui"}
     s = json.dumps(_shrink(result), separators=(",", ":"), default=str)
     return s if len(s) <= limit else s[:limit] + '..."(truncated)"'

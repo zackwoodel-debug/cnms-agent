@@ -19,6 +19,7 @@ expert:                    # Expert mode: cited answers from your own documents
   # Set only after the group approves sending questions and document excerpts to that server.
   chat_base_url: http://localhost:8051/v1
   chat_model: nemotron-3.5-super-vl-120b-nvfp4
+  max_tokens: 12000        # Nemotron reasons before answering; 4000 ran out on audit questions (2026-12-18)
   ollama_url: http://localhost:11434   # no Ollama on the VM yet: search falls back to exact words, labelled
 
 hardware:

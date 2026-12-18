@@ -682,9 +682,9 @@ def compute_qcm(stack, f_fund=5e6, overtones=None, f_span_rel=2e-4, n_pts=500,
             if abs(Z_L) < 1e-30:
                 continue
             rho_l = _layer_density(layer)
-            k_L = omega_n * np.sqrt(rho_l / (Z_L + 1e-30j))
+            k_L = omega_n * rho_l / (Z_L + 1e-30j)      # k = w/c = w*rho/Z, since Z = rho*c
             Z_load += 1j * Z_L * np.tan(k_L * d_m + 1e-30j)
-        Z_fluid = (1 + 1j) * np.sqrt(rho_f * eta_f * omega_n / (2 * np.pi))
+        Z_fluid = (1 + 1j) * np.sqrt(rho_f * eta_f * omega_n / 2)       # Kanazawa: -715 Hz in water at 5 MHz
         Z_load += Z_fluid
         dZ = Z_load / (Z_q * np.pi * n)
         L1_eff = L1 / (1.0 - 2.0 * np.imag(dZ))

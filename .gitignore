@@ -27,3 +27,6 @@ multimules.conf
 # Expert mode: your documents and the generated full-text index stay on this machine
 /expert_data/
 nemotron_smoke.py
+
+# Growth evidence store: lab records stay on this machine
+growth_data/

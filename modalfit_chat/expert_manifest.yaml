@@ -82,7 +82,7 @@ sources:
     technique: QCM
     software_package: ModalFit
     review_status: "known defect, unreviewed"
-    parts: ["QCM curves are wrong. Do not use a QCM thickness or mass from ModalFit yet"]
+    parts: ["QCM formula corrected 2026-12-18, not yet reviewed. Do not use a QCM thickness or mass from ModalFit yet"]
   - id: modalfit-qcm-loaders
     file: modalfit_chat/loaders.py
     title: "ModalFit code: QCM file loaders"
